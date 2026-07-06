@@ -1,0 +1,17 @@
+add_executable(odr-summary odr_summary.cpp)
+add_executable(odr-list-roads odr_list_roads.cpp)
+add_executable(odr-list-lanes odr_list_lanes.cpp)
+add_executable(odr-get-xyz odr_get_xyz.cpp)
+add_executable(odr-validate-basic odr_validate_basic.cpp)
+
+target_include_directories(odr-summary PRIVATE common)
+target_include_directories(odr-list-roads PRIVATE common)
+target_include_directories(odr-list-lanes PRIVATE common)
+target_include_directories(odr-get-xyz PRIVATE common)
+target_include_directories(odr-validate-basic PRIVATE common)
+
+target_link_libraries(odr-summary PRIVATE OpenDrive::OpenDrive)
+target_link_libraries(odr-list-roads PRIVATE OpenDrive::OpenDrive)
+target_link_libraries(odr-list-lanes PRIVATE OpenDrive::OpenDrive)
+target_link_libraries(odr-get-xyz PRIVATE OpenDrive::OpenDrive)
+target_link_libraries(odr-validate-basic PRIVATE OpenDrive::OpenDrive)

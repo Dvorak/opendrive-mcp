@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "road_id": "17",
+  "s": 2.1,
+  "t": 1.0,
+  "h": 0.0,
+  "x": -17.9577,
+  "y": 63.3142,
+  "z": 0.0,
+  "warnings": [],
+  "error": null,
+  "backend": {
+    "name": "libOpenDRIVE",
+    "mode": "cli",
+    "source": "pageldev/libOpenDRIVE",
+    "commit": "unknown"
+  }
+}

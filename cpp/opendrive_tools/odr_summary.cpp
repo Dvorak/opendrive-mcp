@@ -1,0 +1,44 @@
+#include "json_utils.hpp"
+#include "file_utils.hpp"
+
+#include "OpenDriveMap.h"
+
+#include <exception>
+#include <iostream>
+#include <string>
+
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    std::cout << error_json("INVALID_FILE_PATH", "Usage: odr-summary <file_path>") << std::endl;
+    return 2;
+  }
+
+  const std::string file_path = argv[1];
+  if (!file_exists(file_path)) {
+    std::cout << error_json("FILE_NOT_FOUND", "File not found: " + file_path) << std::endl;
+    return 1;
+  }
+
+  try {
+    const odr::OpenDriveMap map(file_path);
+    const std::vector<odr::Road> roads = map.get_roads();
+    double total_length_m = 0.0;
+    for (const odr::Road& road : roads) {
+      total_length_m += road.length;
+    }
+
+    std::cout << "{\"ok\":true,"
+              << "\"file_path\":" << quoted(file_path) << ","
+              << "\"road_count\":" << roads.size() << ","
+              << "\"junction_count\":" << map.get_junctions().size() << ","
+              << "\"total_length_m\":" << total_length_m << ","
+              << "\"warnings\":[],"
+              << "\"backend\":" << backend_json()
+              << "}" << std::endl;
+    return 0;
+  } catch (const std::exception& exc) {
+    std::cerr << exc.what() << std::endl;
+    std::cout << error_json("PARSE_FAILED", exc.what()) << std::endl;
+    return 1;
+  }
+}

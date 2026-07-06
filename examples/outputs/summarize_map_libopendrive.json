@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+  "file_hash": "sha256:...",
+  "road_count": 234,
+  "junction_count": 31,
+  "total_length_m": 4996.81,
+  "warnings": [],
+  "error": null,
+  "backend": {
+    "name": "libOpenDRIVE",
+    "mode": "cli",
+    "source": "pageldev/libOpenDRIVE",
+    "commit": "unknown"
+  }
+}

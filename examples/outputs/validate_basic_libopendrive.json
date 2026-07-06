@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "valid": true,
+  "checks": [
+    {
+      "name": "libopendrive_parse_opened",
+      "passed": true
+    },
+    {
+      "name": "roads_present",
+      "passed": true
+    },
+    {
+      "name": "road_lengths_non_negative",
+      "passed": true
+    },
+    {
+      "name": "lane_sections_readable",
+      "passed": true
+    }
+  ],
+  "warnings": [],
+  "error": null,
+  "backend": {
+    "name": "libOpenDRIVE",
+    "mode": "cli",
+    "source": "pageldev/libOpenDRIVE",
+    "commit": "unknown"
+  }
+}
