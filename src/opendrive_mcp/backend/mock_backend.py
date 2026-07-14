@@ -233,7 +233,16 @@ class MockBackend:
                     road_id="2", lane_section_s0=0.0, lane_id=-1, lane_type="driving"
                 ),
                 connection_type="road_link",
-            )
+            ),
+            LaneConnectivityEdge(
+                from_lane=LaneConnectivityEndpoint(
+                    road_id="1", lane_section_s0=50.0, lane_id=-2, lane_type="sidewalk"
+                ),
+                to_lane=LaneConnectivityEndpoint(
+                    road_id="2", lane_section_s0=0.0, lane_id=-2, lane_type="sidewalk"
+                ),
+                connection_type="road_link",
+            ),
         ]
         return LaneConnectivityResponse(
             ok=True,

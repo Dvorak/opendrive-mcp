@@ -129,7 +129,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "get_lane_connectivity",
-        "description": "Report directed driving-lane connectivity for one road or all roads. Omit an unused road ID instead of passing an empty string.",
+        "description": (
+            "Report directed connectivity for all linked lane types on one road or all roads. "
+            "Omit an unused road ID instead of passing an empty string."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {

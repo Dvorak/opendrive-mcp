@@ -205,6 +205,7 @@ def test_get_lane_connectivity_returns_directed_edges(monkeypatch, tmp_path):
     assert response.edges[0].from_lane.road_id == "1"
     assert response.edges[0].to_lane.road_id == "2"
     assert response.edges[0].connection_type == "road_link"
+    assert any(edge.to_lane.lane_type == "sidewalk" for edge in response.edges)
 
 
 def test_get_lane_connectivity_reports_unknown_road(monkeypatch, tmp_path):
