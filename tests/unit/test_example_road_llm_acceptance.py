@@ -131,7 +131,13 @@ def test_default_llm_tool_choice_excludes_non_tier1_tools(monkeypatch):
 
 @pytest.mark.parametrize(
     "tool_name",
-    ["get_road_links", "get_junction_summary", "get_lane_summary"],
+    [
+        "get_road_links",
+        "get_junction_summary",
+        "get_lane_summary",
+        "get_lane_connectivity",
+        "find_driving_lanes",
+    ],
 )
 def test_phase_b_tool_schema_can_be_offered_to_llm(monkeypatch, tool_name):
     captured_payload = {}
