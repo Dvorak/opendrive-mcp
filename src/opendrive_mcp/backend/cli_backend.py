@@ -8,11 +8,14 @@ from typing import Any
 
 from opendrive_mcp.backend.models import (
     BackendInfo,
+    JunctionSummaryResponse,
+    LaneSummaryResponse,
     ListLanesResponse,
     ListRoadsResponse,
     GetXyzResponse,
     MapSummary,
     RoadGeometrySummaryResponse,
+    RoadLinksResponse,
     ToolError,
     ValidateBasicResponse,
 )
@@ -40,12 +43,41 @@ class CliBackend:
 
     def get_road_geometry_summary(self, file_path: str, road_id: str | None = None) -> RoadGeometrySummaryResponse:
         args = [file_path]
-        if road_id:
+        if road_id is not None:
             args.append(road_id)
         payload = self._run_json("odr-road-geometry-summary", args)
         payload.setdefault("file_path", file_path)
         payload.setdefault("road_id", road_id)
         return RoadGeometrySummaryResponse.model_validate(payload)
+
+    def get_road_links(self, file_path: str, road_id: str | None = None) -> RoadLinksResponse:
+        args = [file_path]
+        if road_id is not None:
+            args.append(road_id)
+        payload = self._run_json("odr-road-links", args)
+        payload.setdefault("file_path", file_path)
+        payload.setdefault("road_id", road_id)
+        return RoadLinksResponse.model_validate(payload)
+
+    def get_junction_summary(
+        self, file_path: str, junction_id: str | None = None
+    ) -> JunctionSummaryResponse:
+        args = [file_path]
+        if junction_id is not None:
+            args.append(junction_id)
+        payload = self._run_json("odr-junction-summary", args)
+        payload.setdefault("file_path", file_path)
+        payload.setdefault("junction_id", junction_id)
+        return JunctionSummaryResponse.model_validate(payload)
+
+    def get_lane_summary(self, file_path: str, road_id: str | None = None) -> LaneSummaryResponse:
+        args = [file_path]
+        if road_id is not None:
+            args.append(road_id)
+        payload = self._run_json("odr-lane-summary", args)
+        payload.setdefault("file_path", file_path)
+        payload.setdefault("road_id", road_id)
+        return LaneSummaryResponse.model_validate(payload)
 
     def list_lanes(self, file_path: str, road_id: str) -> ListLanesResponse:
         payload = self._run_json("odr-list-lanes", [file_path, road_id])

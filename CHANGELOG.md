@@ -23,6 +23,9 @@
 - Public `docs/local_acceptance.md` for the local Ollama/Qwen acceptance path.
 - `.gitmodules` entry for `third_party/libOpenDRIVE`.
 - Public commit style guidance based on Conventional Commits.
+- Phase B road fact tools: `get_road_geometry_summary`, `get_road_links`,
+  `get_junction_summary`, and `get_lane_summary`.
+- Full-corpus deterministic Phase B probing and per-tool local LLM acceptance reports.
 
 ### Changed
 

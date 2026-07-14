@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -258,9 +259,10 @@ def write_reports(
     for result in results:
         by_parent[Path(result["file_path"]).parent].append(result)
 
+    report_tool = re.sub(r"[^A-Za-z0-9_.-]+", "_", expected_tool).strip("._") or "tool"
     report_paths = []
     for parent in sorted(by_parent, key=lambda path: str(path).lower()):
-        report_path = parent / "LLM_ACCEPTANCE.md"
+        report_path = parent / f"LLM_ACCEPTANCE.{report_tool}.md"
         report_path.write_text(
             render_report(
                 by_parent[parent],

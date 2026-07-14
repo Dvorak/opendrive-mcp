@@ -4,7 +4,11 @@ from pathlib import Path
 
 from opendrive_mcp.backend.models import (
     BackendInfo,
+    JunctionSummaryResponse,
     LaneInfo,
+    LaneSectionSummary,
+    LaneSummary,
+    LaneSummaryResponse,
     GetXyzResponse,
     ListLanesResponse,
     ListRoadsResponse,
@@ -13,6 +17,9 @@ from opendrive_mcp.backend.models import (
     RoadGeometrySummary,
     RoadGeometrySummaryResponse,
     RoadInfo,
+    RoadLaneSummary,
+    RoadLinksResponse,
+    RoadLinksSummary,
     ToolError,
     ValidateBasicResponse,
     ValidationCheck,
@@ -60,7 +67,7 @@ class MockBackend:
         missing = self._missing_file_response(file_path)
         if missing is not None:
             return RoadGeometrySummaryResponse(file_path=file_path, road_id=road_id, roads=[], **missing)
-        if road_id not in {None, "", "1"}:
+        if road_id not in {None, "1"}:
             return RoadGeometrySummaryResponse(
                 ok=False,
                 file_path=file_path,
@@ -89,6 +96,103 @@ class MockBackend:
                             x0=0.0,
                             y0=0.0,
                             hdg_rad=0.0,
+                        )
+                    ],
+                )
+            ],
+            warnings=[],
+            backend=self.backend_info,
+        )
+
+    def get_road_links(self, file_path: str, road_id: str | None = None) -> RoadLinksResponse:
+        missing = self._missing_file_response(file_path)
+        if missing is not None:
+            return RoadLinksResponse(file_path=file_path, road_id=road_id, roads=[], **missing)
+        if road_id not in {None, "1"}:
+            return RoadLinksResponse(
+                ok=False,
+                file_path=file_path,
+                road_id=road_id,
+                roads=[],
+                warnings=[],
+                error=ToolError(code="ROAD_NOT_FOUND", message=f"Road id {road_id} was not found."),
+                backend=self.backend_info,
+            )
+        return RoadLinksResponse(
+            ok=True,
+            file_path=file_path,
+            road_id=road_id,
+            roads=[RoadLinksSummary(road_id="1")],
+            warnings=[],
+            backend=self.backend_info,
+        )
+
+    def get_junction_summary(
+        self, file_path: str, junction_id: str | None = None
+    ) -> JunctionSummaryResponse:
+        missing = self._missing_file_response(file_path)
+        if missing is not None:
+            return JunctionSummaryResponse(
+                file_path=file_path, junction_id=junction_id, junctions=[], **missing
+            )
+        if junction_id is not None:
+            return JunctionSummaryResponse(
+                ok=False,
+                file_path=file_path,
+                junction_id=junction_id,
+                junctions=[],
+                warnings=[],
+                error=ToolError(
+                    code="JUNCTION_NOT_FOUND",
+                    message=f"Junction id {junction_id} was not found.",
+                ),
+                backend=self.backend_info,
+            )
+        return JunctionSummaryResponse(
+            ok=True,
+            file_path=file_path,
+            junction_id=junction_id,
+            junctions=[],
+            warnings=[],
+            backend=self.backend_info,
+        )
+
+    def get_lane_summary(self, file_path: str, road_id: str | None = None) -> LaneSummaryResponse:
+        missing = self._missing_file_response(file_path)
+        if missing is not None:
+            return LaneSummaryResponse(file_path=file_path, road_id=road_id, roads=[], **missing)
+        if road_id not in {None, "1"}:
+            return LaneSummaryResponse(
+                ok=False,
+                file_path=file_path,
+                road_id=road_id,
+                roads=[],
+                warnings=[],
+                error=ToolError(code="ROAD_NOT_FOUND", message=f"Road id {road_id} was not found."),
+                backend=self.backend_info,
+            )
+        return LaneSummaryResponse(
+            ok=True,
+            file_path=file_path,
+            road_id=road_id,
+            roads=[
+                RoadLaneSummary(
+                    road_id="1",
+                    name="",
+                    length_m=100.0,
+                    lane_section_count=1,
+                    lane_sections=[
+                        LaneSectionSummary(
+                            s0=0.0,
+                            s_end=100.0,
+                            length_m=100.0,
+                            lane_count=3,
+                            driving_lane_count=2,
+                            lanes=[
+                                LaneSummary(lane_id=-1, type="driving", side="right"),
+                                LaneSummary(lane_id=0, type="none", side="center"),
+                                LaneSummary(lane_id=1, type="driving", side="left"),
+                            ],
                         )
                     ],
                 )

@@ -8,7 +8,10 @@ The current default implementation uses libOpenDRIVE through C++ CLI tools for:
 - map summary counts and total road length,
 - road listing,
 - road reference-line geometry segment summaries,
+- road predecessor, successor, and neighbor declarations,
+- junction connections, lane links, priorities, and controllers,
 - lane listing for a selected road,
+- lane-section-aware lane summaries, including center lanes and lane predecessor/successor IDs,
 - OpenDRIVE road-coordinate to world-coordinate conversion,
 - basic parse and road/lane sanity checks.
 

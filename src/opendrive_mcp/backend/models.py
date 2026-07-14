@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -52,6 +52,84 @@ class RoadGeometrySummary(BaseModel):
     geometries: list[RoadGeometrySegment] = Field(default_factory=list)
 
 
+class RoadLinkTarget(BaseModel):
+    element_type: Literal["road", "junction"]
+    element_id: str
+    contact_point: Literal["start", "end"] | None = None
+
+
+class RoadNeighborInfo(BaseModel):
+    road_id: str
+    side: str
+    direction: str
+
+
+class RoadLinksSummary(BaseModel):
+    road_id: str
+    predecessor: RoadLinkTarget | None = None
+    successor: RoadLinkTarget | None = None
+    neighbors: list[RoadNeighborInfo] = Field(default_factory=list)
+
+
+class JunctionLaneLinkSummary(BaseModel):
+    from_lane_id: int
+    to_lane_id: int
+
+
+class JunctionConnectionSummary(BaseModel):
+    connection_id: str
+    incoming_road_id: str
+    connecting_road_id: str
+    contact_point: Literal["start", "end"] | None = None
+    lane_links: list[JunctionLaneLinkSummary] = Field(default_factory=list)
+
+
+class JunctionPrioritySummary(BaseModel):
+    high_road_id: str
+    low_road_id: str
+
+
+class JunctionControllerSummary(BaseModel):
+    controller_id: str
+    type: str
+    sequence: int
+
+
+class JunctionSummary(BaseModel):
+    junction_id: str
+    name: str = ""
+    connection_count: int = 0
+    connections: list[JunctionConnectionSummary] = Field(default_factory=list)
+    priorities: list[JunctionPrioritySummary] = Field(default_factory=list)
+    controllers: list[JunctionControllerSummary] = Field(default_factory=list)
+
+
+class LaneSummary(BaseModel):
+    lane_id: int
+    type: str
+    side: Literal["left", "center", "right"]
+    level: bool = False
+    predecessor_lane_id: int | None = None
+    successor_lane_id: int | None = None
+
+
+class LaneSectionSummary(BaseModel):
+    s0: float
+    s_end: float
+    length_m: float
+    lane_count: int = 0
+    driving_lane_count: int = 0
+    lanes: list[LaneSummary] = Field(default_factory=list)
+
+
+class RoadLaneSummary(BaseModel):
+    road_id: str
+    name: str = ""
+    length_m: float
+    lane_section_count: int = 0
+    lane_sections: list[LaneSectionSummary] = Field(default_factory=list)
+
+
 class LaneInfo(BaseModel):
     lane_id: int
     type: str
@@ -74,6 +152,24 @@ class RoadGeometrySummaryResponse(ToolResponseBase):
     file_path: str | None = None
     road_id: str | None = None
     roads: list[RoadGeometrySummary] = Field(default_factory=list)
+
+
+class RoadLinksResponse(ToolResponseBase):
+    file_path: str | None = None
+    road_id: str | None = None
+    roads: list[RoadLinksSummary] = Field(default_factory=list)
+
+
+class JunctionSummaryResponse(ToolResponseBase):
+    file_path: str | None = None
+    junction_id: str | None = None
+    junctions: list[JunctionSummary] = Field(default_factory=list)
+
+
+class LaneSummaryResponse(ToolResponseBase):
+    file_path: str | None = None
+    road_id: str | None = None
+    roads: list[RoadLaneSummary] = Field(default_factory=list)
 
 
 class ListLanesResponse(ToolResponseBase):

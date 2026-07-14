@@ -63,3 +63,56 @@ def test_cli_backend_ignores_path_when_explicit_cli_dir_is_empty(monkeypatch, tm
     assert response.ok is False
     assert response.error is not None
     assert response.error.code == "BACKEND_EXECUTION_FAILED"
+
+
+def test_phase_b_backend_methods_pass_only_present_filters(monkeypatch):
+    backend = CliBackend()
+    calls = []
+
+    def fake_run_json(executable_name, args):
+        calls.append((executable_name, args))
+        payload = {
+            "ok": True,
+            "warnings": [],
+            "backend": backend.backend_info.model_dump(mode="json"),
+        }
+        if executable_name == "odr-junction-summary":
+            payload["junctions"] = []
+        else:
+            payload["roads"] = []
+        return payload
+
+    monkeypatch.setattr(backend, "_run_json", fake_run_json)
+
+    backend.get_road_links("map.xodr")
+    backend.get_junction_summary("map.xodr", "68")
+    backend.get_lane_summary("map.xodr", "17")
+
+    assert calls == [
+        ("odr-road-links", ["map.xodr"]),
+        ("odr-junction-summary", ["map.xodr", "68"]),
+        ("odr-lane-summary", ["map.xodr", "17"]),
+    ]
+
+
+def test_phase_b_backend_does_not_treat_empty_filter_as_omitted(monkeypatch):
+    backend = CliBackend()
+    calls = []
+
+    def fake_run_json(executable_name, args):
+        calls.append((executable_name, args))
+        return {
+            "ok": False,
+            "warnings": [],
+            "error": {"code": "ROAD_NOT_FOUND", "message": "empty id"},
+            "backend": backend.backend_info.model_dump(mode="json"),
+        }
+
+    monkeypatch.setattr(backend, "_run_json", fake_run_json)
+
+    response = backend.get_lane_summary("map.xodr", "")
+
+    assert calls == [("odr-lane-summary", ["map.xodr", ""])]
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"

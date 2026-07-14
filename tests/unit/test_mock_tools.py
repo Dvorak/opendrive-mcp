@@ -1,7 +1,10 @@
 from pathlib import Path
 
 from opendrive_mcp.backend import get_backend
+from opendrive_mcp.tools.get_junction_summary import get_junction_summary
+from opendrive_mcp.tools.get_lane_summary import get_lane_summary
 from opendrive_mcp.tools.get_road_geometry_summary import get_road_geometry_summary
+from opendrive_mcp.tools.get_road_links import get_road_links
 from opendrive_mcp.tools.list_lanes import list_lanes
 from opendrive_mcp.tools.list_roads import list_roads
 from opendrive_mcp.tools.summarize_map import summarize_map
@@ -90,6 +93,96 @@ def test_get_road_geometry_summary_with_valid_road_id(monkeypatch, tmp_path):
 def test_get_road_geometry_summary_with_invalid_road_id(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
     response = get_road_geometry_summary(file_path=str(FIXTURE), road_id="17", run_id="test-bad-geometry", runs_dir=tmp_path)
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+
+
+def test_get_road_links_returns_whole_file_summary(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_road_links(
+        file_path=str(FIXTURE), run_id="test-road-links", runs_dir=tmp_path
+    )
+
+    assert response.ok is True
+    assert response.road_id is None
+    assert [road.road_id for road in response.roads] == ["1"]
+    assert response.roads[0].predecessor is None
+    assert response.roads[0].successor is None
+    assert response.roads[0].neighbors == []
+
+
+def test_get_road_links_reports_unknown_road(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_road_links(
+        file_path=str(FIXTURE),
+        road_id="17",
+        run_id="test-road-links-missing",
+        runs_dir=tmp_path,
+    )
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+
+
+def test_get_junction_summary_accepts_map_without_junctions(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_junction_summary(
+        file_path=str(FIXTURE), run_id="test-junctions", runs_dir=tmp_path
+    )
+
+    assert response.ok is True
+    assert response.junction_id is None
+    assert response.junctions == []
+
+
+def test_get_junction_summary_reports_unknown_junction(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_junction_summary(
+        file_path=str(FIXTURE),
+        junction_id="68",
+        run_id="test-junction-missing",
+        runs_dir=tmp_path,
+    )
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "JUNCTION_NOT_FOUND"
+
+
+def test_get_lane_summary_preserves_lane_section_structure(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_lane_summary(
+        file_path=str(FIXTURE), road_id="1", run_id="test-lane-summary", runs_dir=tmp_path
+    )
+
+    assert response.ok is True
+    assert len(response.roads) == 1
+    road = response.roads[0]
+    assert road.road_id == "1"
+    assert road.lane_section_count == 1
+    assert road.lane_sections[0].s0 == 0.0
+    assert road.lane_sections[0].s_end == 100.0
+    assert road.lane_sections[0].driving_lane_count == 2
+    assert [lane.lane_id for lane in road.lane_sections[0].lanes] == [-1, 0, 1]
+
+
+def test_get_lane_summary_reports_unknown_road(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_lane_summary(
+        file_path=str(FIXTURE),
+        road_id="17",
+        run_id="test-lane-summary-missing",
+        runs_dir=tmp_path,
+    )
 
     assert response.ok is False
     assert response.error is not None

@@ -69,6 +69,10 @@ The build creates:
 - `build/cpp/opendrive_tools/odr-list-lanes`
 - `build/cpp/opendrive_tools/odr-get-xyz`
 - `build/cpp/opendrive_tools/odr-validate-basic`
+- `build/cpp/opendrive_tools/odr-road-geometry-summary`
+- `build/cpp/opendrive_tools/odr-road-links`
+- `build/cpp/opendrive_tools/odr-junction-summary`
+- `build/cpp/opendrive_tools/odr-lane-summary`
 
 ## Run The MCP Server
 
@@ -95,6 +99,10 @@ Example MCP client configuration:
 - `summarize_map`: summarize road count, junction count, and total road length.
 - `list_roads`: list road IDs, names, lengths, and junction IDs.
 - `list_lanes`: list lanes for one road.
+- `get_road_geometry_summary`: inspect reference-line geometry for one road or all roads.
+- `get_road_links`: inspect road predecessor, successor, and neighbor declarations.
+- `get_junction_summary`: inspect junction connections, lane links, priorities, and controllers.
+- `get_lane_summary`: inspect lanes without collapsing lane sections.
 - `get_xyz`: convert `road_id`, `s`, `t`, `h` to world `x`, `y`, `z`.
 - `validate_basic`: run basic parse and road/lane sanity checks.
 

@@ -7,7 +7,10 @@ from collections.abc import Callable
 from typing import Any
 
 from opendrive_mcp.tools import (
+    get_junction_summary,
+    get_lane_summary,
     get_road_geometry_summary,
+    get_road_links,
     get_xyz,
     list_lanes,
     list_roads,
@@ -22,7 +25,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "description": "Summarize an OpenDRIVE file through the selected backend.",
         "inputSchema": {
             "type": "object",
-            "properties": {"file_path": {"type": "string"}},
+            "properties": {"file_path": {"type": "string", "minLength": 1}},
             "required": ["file_path"],
             "additionalProperties": False,
         },
@@ -32,7 +35,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "description": "List roads in an OpenDRIVE file through the selected backend.",
         "inputSchema": {
             "type": "object",
-            "properties": {"file_path": {"type": "string"}},
+            "properties": {"file_path": {"type": "string", "minLength": 1}},
             "required": ["file_path"],
             "additionalProperties": False,
         },
@@ -43,8 +46,12 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "file_path": {"type": "string"},
-                "road_id": {"type": "string"},
+                "file_path": {"type": "string", "minLength": 1},
+                "road_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional road filter. Omit for all roads; never pass an empty string.",
+                },
             },
             "required": ["file_path"],
             "additionalProperties": False,
@@ -56,10 +63,65 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "file_path": {"type": "string"},
-                "road_id": {"type": "string"},
+                "file_path": {"type": "string", "minLength": 1},
+                "road_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Required road identifier; never pass an empty string.",
+                },
             },
             "required": ["file_path", "road_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_road_links",
+        "description": "Report predecessor, successor, and neighbor links for one road or all roads.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "minLength": 1},
+                "road_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional road filter. Omit for all roads; never pass an empty string.",
+                },
+            },
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_junction_summary",
+        "description": "Report connections, lane links, priorities, and controllers for OpenDRIVE junctions.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "minLength": 1},
+                "junction_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional junction filter. Omit for all junctions; never pass an empty string.",
+                },
+            },
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_lane_summary",
+        "description": "Report lane-section-aware lane facts for one road or all roads.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "minLength": 1},
+                "road_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional road filter. Omit for all roads; never pass an empty string.",
+                },
+            },
+            "required": ["file_path"],
             "additionalProperties": False,
         },
     },
@@ -69,8 +131,12 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "file_path": {"type": "string"},
-                "road_id": {"type": "string"},
+                "file_path": {"type": "string", "minLength": 1},
+                "road_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Required road identifier; never pass an empty string.",
+                },
                 "s": {"type": "number"},
                 "t": {"type": "number"},
                 "h": {"type": "number"},
@@ -84,7 +150,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "description": "Run basic libOpenDRIVE sanity checks on an OpenDRIVE file.",
         "inputSchema": {
             "type": "object",
-            "properties": {"file_path": {"type": "string"}},
+            "properties": {"file_path": {"type": "string", "minLength": 1}},
             "required": ["file_path"],
             "additionalProperties": False,
         },
@@ -112,18 +178,51 @@ def _tool_result(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _validate_tool_arguments(name: str, arguments: Any) -> dict[str, Any]:
+    schema_entry = next((item for item in TOOL_SCHEMAS if item["name"] == name), None)
+    if schema_entry is None:
+        raise ValueError(f"Unknown tool: {name}")
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be an object.")
+
+    schema = schema_entry["inputSchema"]
+    properties = schema["properties"]
+    unexpected = sorted(set(arguments) - set(properties))
+    if unexpected:
+        raise ValueError("Unexpected tool arguments: " + ", ".join(unexpected))
+
+    missing = [key for key in schema.get("required", []) if key not in arguments]
+    if missing:
+        raise ValueError("Missing required tool arguments: " + ", ".join(missing))
+
+    for key, value in arguments.items():
+        property_schema = properties[key]
+        expected_type = property_schema.get("type")
+        if expected_type == "string" and not isinstance(value, str):
+            raise ValueError(f"{key} must be a string.")
+        if expected_type == "number" and (
+            not isinstance(value, (int, float)) or isinstance(value, bool)
+        ):
+            raise ValueError(f"{key} must be a number.")
+        if isinstance(value, str) and len(value) < property_schema.get("minLength", 0):
+            raise ValueError(f"{key} must not be empty.")
+    return arguments
+
+
 def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     dispatch: dict[str, Callable[..., Any]] = {
         "summarize_map": summarize_map,
         "list_roads": list_roads,
         "get_road_geometry_summary": get_road_geometry_summary,
+        "get_road_links": get_road_links,
+        "get_junction_summary": get_junction_summary,
+        "get_lane_summary": get_lane_summary,
         "list_lanes": list_lanes,
         "get_xyz": get_xyz,
         "validate_basic": validate_basic,
     }
-    if name not in dispatch:
-        raise ValueError(f"Unknown tool: {name}")
-    response = dispatch[name](**arguments)
+    validated_arguments = _validate_tool_arguments(name, arguments)
+    response = dispatch[name](**validated_arguments)
     return response.model_dump(mode="json")
 
 

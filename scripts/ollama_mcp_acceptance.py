@@ -12,6 +12,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from opendrive_mcp.server import TOOL_SCHEMAS
+
 
 DEFAULT_HOST = "http://127.0.0.1:11434"
 TIER1_TOOLS = {"summarize_map", "list_roads", "list_lanes", "get_xyz", "validate_basic"}
@@ -110,6 +112,20 @@ def choose_qwen_model(host: str, requested: str | None) -> str:
     raise RuntimeError("No local qwen model found. Set OLLAMA_MODEL or pull a qwen model first.")
 
 
+def _ollama_tool_schemas() -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": schema["name"],
+                "description": schema["description"],
+                "parameters": schema["inputSchema"],
+            },
+        }
+        for schema in TOOL_SCHEMAS
+    ]
+
+
 def ask_llm_for_tool_call(
     host: str,
     model: str,
@@ -118,6 +134,11 @@ def ask_llm_for_tool_call(
     allowed_tool_names: set[str] | None = None,
 ) -> dict[str, Any]:
     user_prompt = prompt or f"Summarize this OpenDRIVE file via a tool: {file_path}"
+    user_message = user_prompt.format(file_path=file_path)
+    user_message += (
+        f"\nUse this exact file_path argument: {json.dumps(file_path)}. "
+        "Omit optional identifier arguments unless this request supplies a non-empty identifier."
+    )
     payload = {
         "model": model,
         "stream": False,
@@ -126,87 +147,18 @@ def ask_llm_for_tool_call(
                 "role": "system",
                 "content": (
                     "You are testing an MCP server. Use exactly one available tool. "
-                    "Do not answer directly when a tool can answer."
+                    "Do not answer directly when a tool can answer. "
+                    "Copy the file_path argument exactly from the user request; do not rename, "
+                    "normalize, or infer another file. Do not provide optional identifier "
+                    "arguments unless the user supplies a non-empty identifier."
                 ),
             },
             {
                 "role": "user",
-                "content": user_prompt.format(file_path=file_path),
+                "content": user_message,
             },
         ],
-        "tools": [
-            {
-                "type": "function",
-                "function": {
-                    "name": "summarize_map",
-                    "description": "Summarize an OpenDRIVE file.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {"file_path": {"type": "string"}},
-                        "required": ["file_path"],
-                    },
-                },
-            },
-            {
-                "type": "function",
-                "function": {
-                    "name": "get_road_geometry_summary",
-                    "description": (
-                        "Summarize OpenDRIVE reference-line geometry segments for one road or all roads."
-                    ),
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "file_path": {"type": "string"},
-                            "road_id": {"type": "string"},
-                        },
-                        "required": ["file_path"],
-                    },
-                },
-            },
-            {
-                "type": "function",
-                "function": {
-                    "name": "list_roads",
-                    "description": "List roads in an OpenDRIVE file.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {"file_path": {"type": "string"}},
-                        "required": ["file_path"],
-                    },
-                },
-            },
-            {
-                "type": "function",
-                "function": {
-                    "name": "get_xyz",
-                    "description": "Convert OpenDRIVE road coordinates to world coordinates.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "file_path": {"type": "string"},
-                            "road_id": {"type": "string"},
-                            "s": {"type": "number"},
-                            "t": {"type": "number"},
-                            "h": {"type": "number"},
-                        },
-                        "required": ["file_path", "road_id", "s", "t", "h"],
-                    },
-                },
-            },
-            {
-                "type": "function",
-                "function": {
-                    "name": "validate_basic",
-                    "description": "Run basic sanity checks on an OpenDRIVE file.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {"file_path": {"type": "string"}},
-                        "required": ["file_path"],
-                    },
-                },
-            },
-        ],
+        "tools": _ollama_tool_schemas(),
     }
     allowed_tools = allowed_tool_names if allowed_tool_names is not None else TIER1_TOOLS
     payload["tools"] = [
@@ -318,6 +270,12 @@ def _mcp_tool_call(mcp: McpProcess, call_id: int, name: str, arguments: dict[str
             "params": {"name": name, "arguments": arguments},
         }
     )
+    if "error" in response:
+        protocol_error = response["error"]
+        raise RuntimeError(
+            f"MCP JSON-RPC error calling {name}: {protocol_error.get('code')} "
+            f"{protocol_error.get('message')}; arguments={json.dumps(arguments, sort_keys=True)}"
+        )
     result_text = response["result"]["content"][0]["text"]
     result = json.loads(result_text)
     if result.get("backend", {}).get("name") != "libOpenDRIVE":

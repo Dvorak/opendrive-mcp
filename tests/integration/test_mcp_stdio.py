@@ -15,7 +15,7 @@ def _request(process: subprocess.Popen, payload: dict) -> dict:
     return json.loads(line)
 
 
-def test_mcp_stdio_lists_and_calls_tools():
+def test_mcp_stdio_lists_and_calls_tools(tmp_path):
     process = subprocess.Popen(
         [sys.executable, "-m", "opendrive_mcp.server", "--mcp"],
         stdin=subprocess.PIPE,
@@ -47,6 +47,9 @@ def test_mcp_stdio_lists_and_calls_tools():
             "get_xyz",
             "validate_basic",
             "get_road_geometry_summary",
+            "get_road_links",
+            "get_junction_summary",
+            "get_lane_summary",
         } <= names
 
         called = _request(
@@ -109,6 +112,102 @@ def test_mcp_stdio_lists_and_calls_tools():
         assert geometry_result["ok"] is True
         assert geometry_result["roads"][0]["road_id"] == "17"
         assert geometry_result["roads"][0]["geometry_count"] > 0
+
+        links_called = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_road_links",
+                    "arguments": {
+                        "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+                        "road_id": "17",
+                    },
+                },
+            },
+        )
+        links_result = json.loads(links_called["result"]["content"][0]["text"])
+        assert links_result["ok"] is True
+        assert links_result["roads"][0]["predecessor"]["element_id"] == "16"
+
+        junction_called = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_junction_summary",
+                    "arguments": {
+                        "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+                        "junction_id": "389",
+                    },
+                },
+            },
+        )
+        junction_result = json.loads(junction_called["result"]["content"][0]["text"])
+        assert junction_result["ok"] is True
+        assert junction_result["junctions"][0]["connection_count"] == 6
+
+        lanes_called = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_lane_summary",
+                    "arguments": {
+                        "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+                        "road_id": "69",
+                    },
+                },
+            },
+        )
+        lanes_result = json.loads(lanes_called["result"]["content"][0]["text"])
+        assert lanes_result["ok"] is True
+        assert lanes_result["roads"][0]["lane_section_count"] == 2
+
+        outside_runs = tmp_path / "outside-runs"
+        extra_argument = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_road_links",
+                    "arguments": {
+                        "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+                        "runs_dir": str(outside_runs),
+                        "run_id": "untrusted",
+                    },
+                },
+            },
+        )
+        assert extra_argument["error"]["code"] == -32602
+        assert "Unexpected tool arguments" in extra_argument["error"]["message"]
+        assert not outside_runs.exists()
+
+        empty_filter = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_lane_summary",
+                    "arguments": {
+                        "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+                        "road_id": "",
+                    },
+                },
+            },
+        )
+        assert empty_filter["error"]["code"] == -32602
+        assert "road_id must not be empty" in empty_filter["error"]["message"]
     finally:
         process.terminate()
         process.wait(timeout=5)

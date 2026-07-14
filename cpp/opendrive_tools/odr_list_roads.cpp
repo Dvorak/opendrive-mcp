@@ -4,6 +4,7 @@
 #include "OpenDriveMap.h"
 
 #include <exception>
+#include <iomanip>
 #include <iostream>
 #include <string>
 
@@ -23,6 +24,7 @@ int main(int argc, char** argv) {
     const odr::OpenDriveMap map(file_path);
     const std::vector<odr::Road> roads = map.get_roads();
 
+    std::cout << std::setprecision(17);
     std::cout << "{\"ok\":true,\"roads\":[";
     for (std::size_t index = 0; index < roads.size(); ++index) {
       const odr::Road& road = roads[index];

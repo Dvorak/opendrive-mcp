@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts import ollama_mcp_acceptance as ollama_acceptance
+from opendrive_mcp.server import TOOL_SCHEMAS
 
 
 def _load_corpus_module():
@@ -68,6 +69,29 @@ def test_mcp_unsupported_result_requires_real_backend():
         ollama_acceptance._mcp_tool_call(MockMcp(), 1, "geometry_tool", {})
 
 
+def test_mcp_jsonrpc_error_keeps_tool_arguments_in_diagnostic():
+    class InvalidArgumentsMcp:
+        def request(self, payload):
+            return {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": {
+                    "code": -32602,
+                    "message": "junction_id must not be empty.",
+                },
+            }
+
+    with pytest.raises(RuntimeError, match="junction_id must not be empty") as raised:
+        ollama_acceptance._mcp_tool_call(
+            InvalidArgumentsMcp(),
+            1,
+            "get_junction_summary",
+            {"file_path": "road.xodr", "junction_id": ""},
+        )
+
+    assert '"junction_id": ""' in str(raised.value)
+
+
 def test_default_llm_tool_choice_excludes_non_tier1_tools(monkeypatch):
     captured_payload = {}
 
@@ -97,6 +121,53 @@ def test_default_llm_tool_choice_excludes_non_tier1_tools(monkeypatch):
     offered_tools = {tool["function"]["name"] for tool in captured_payload["tools"]}
     assert "get_road_geometry_summary" not in offered_tools
     assert offered_tools <= ollama_acceptance.TIER1_TOOLS
+    system_prompt = captured_payload["messages"][0]["content"]
+    assert "Copy the file_path argument exactly" in system_prompt
+    assert "Do not provide optional identifier arguments" in system_prompt
+    user_prompt = captured_payload["messages"][1]["content"]
+    assert 'Use this exact file_path argument: "road.xodr"' in user_prompt
+    assert "Omit optional identifier arguments" in user_prompt
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    ["get_road_links", "get_junction_summary", "get_lane_summary"],
+)
+def test_phase_b_tool_schema_can_be_offered_to_llm(monkeypatch, tool_name):
+    captured_payload = {}
+
+    def fake_post_json(url, payload, timeout=120.0):
+        captured_payload.update(payload)
+        return {
+            "message": {
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": tool_name,
+                            "arguments": {"file_path": "road.xodr"},
+                        }
+                    }
+                ]
+            }
+        }
+
+    monkeypatch.setattr(ollama_acceptance, "_post_json", fake_post_json)
+
+    ollama_acceptance.ask_llm_for_tool_call(
+        "http://127.0.0.1:11434",
+        "qwen-test",
+        "road.xodr",
+        allowed_tool_names={tool_name},
+    )
+
+    offered_tools = {tool["function"]["name"] for tool in captured_payload["tools"]}
+    assert offered_tools == {tool_name}
+    function_schema = captured_payload["tools"][0]["function"]["parameters"]
+    optional_id = "junction_id" if tool_name == "get_junction_summary" else "road_id"
+    assert function_schema["properties"][optional_id]["minLength"] == 1
+    assert "Omit" in function_schema["properties"][optional_id]["description"]
+    mcp_schema = next(schema for schema in TOOL_SCHEMAS if schema["name"] == tool_name)
+    assert function_schema == mcp_schema["inputSchema"]
 
 
 def test_run_acceptance_rejects_wrong_file_before_mcp_and_stops_ollama(monkeypatch, tmp_path):
@@ -398,9 +469,10 @@ def test_write_reports_places_markdown_beside_each_road_collection(tmp_path):
         generated_at="2026-07-14T12:00:00Z",
     )
 
-    assert report_paths == [demo_dir / "LLM_ACCEPTANCE.md", ncap_dir / "LLM_ACCEPTANCE.md"]
-    ncap_report = (ncap_dir / "LLM_ACCEPTANCE.md").read_text(encoding="utf-8")
-    demo_report = (demo_dir / "LLM_ACCEPTANCE.md").read_text(encoding="utf-8")
+    report_name = "LLM_ACCEPTANCE.get_road_geometry_summary.md"
+    assert report_paths == [demo_dir / report_name, ncap_dir / report_name]
+    ncap_report = (ncap_dir / report_name).read_text(encoding="utf-8")
+    demo_report = (demo_dir / report_name).read_text(encoding="utf-8")
     assert "Generated: `2026-07-14T12:00:00Z`" in ncap_report
     assert "Model: `qwen-test`" in ncap_report
     assert "Expected tool: `get_road_geometry_summary`" in ncap_report
