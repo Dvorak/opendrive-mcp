@@ -387,6 +387,21 @@ def test_default_backend_lane_connectivity_rejects_unknown_road(tmp_path, monkey
     assert response.error.code == "ROAD_NOT_FOUND"
 
 
+def test_default_backend_returns_empty_connectivity_for_real_fixture_without_lane_links(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = get_lane_connectivity(
+        str(NO_JUNCTION_FIXTURE), run_id="real-no-lane-links", runs_dir=tmp_path
+    )
+
+    assert response.ok is True, response.error
+    assert response.backend.name == "libOpenDRIVE"
+    assert response.edge_count == 0
+    assert response.edges == []
+
+
 def test_default_backend_finds_section_aware_driving_lanes(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
 

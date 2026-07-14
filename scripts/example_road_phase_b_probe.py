@@ -554,7 +554,7 @@ def compact_result(result: dict[str, Any]) -> dict[str, Any]:
     roads = response.get("roads", [])
     junctions = response.get("junctions")
     sections = [section for road in roads for section in road.get("lane_sections", [])]
-    return {
+    compact = {
         "file_path": result["file_path"],
         "tool": result["tool"],
         "status": result["status"],
@@ -565,6 +565,11 @@ def compact_result(result: dict[str, Any]) -> dict[str, Any]:
         "lane_section_count": sum(road.get("lane_section_count", 0) for road in roads),
         "driving_lane_count": sum(section.get("driving_lane_count", 0) for section in sections),
     }
+    if result["tool"] == "get_lane_connectivity":
+        compact["edge_count"] = response.get("edge_count")
+    elif result["tool"] == "find_driving_lanes":
+        compact["lane_count"] = response.get("lane_count")
+    return compact
 
 
 def main() -> None:

@@ -364,6 +364,34 @@ def test_classify_rejects_empty_connectivity_when_raw_baselines_imply_edges():
     assert result == {"status": "failed", "reason": "CONNECTIVITY_EDGE_MISMATCH"}
 
 
+def test_classify_accepts_nonempty_connectivity_that_exactly_matches_raw_baseline():
+    lane_summary, road_links, junction_summary = _linked_lane_baselines()
+    expected_edges = probe.derive_expected_connectivity_edges(
+        lane_summary, road_links, junction_summary
+    )
+    edges = [
+        _connectivity_edge(
+            to_lane={
+                "road_id": "1",
+                "lane_section_s0": 10.0,
+                "lane_id": -1,
+                "lane_type": "shoulder",
+            }
+        )
+    ]
+
+    result = _classify_connectivity(
+        _response(file_path="map.xodr", road_id=None, edge_count=1, edges=edges),
+        lane_summary=lane_summary,
+        expected_edges=expected_edges,
+    )
+
+    assert expected_edges == {
+        ("1", 0.0, -1, "driving", "1", 10.0, -1, "shoulder", "same_road")
+    }
+    assert result == {"status": "supported", "reason": None}
+
+
 @pytest.mark.parametrize(
     "edges",
     [
@@ -505,6 +533,29 @@ def test_derive_expected_connectivity_respects_lane_direction_and_road_boundarie
     }
 
 
+def test_derive_expected_connectivity_treats_center_lane_as_reverse_direction():
+    lane_summary = _response(
+        roads=[
+            _lane_road(
+                "A",
+                20,
+                _lane_section(0, 10, _lane(0, "none", successor=0)),
+                _lane_section(10, 20, _lane(0, "none", predecessor=0)),
+            )
+        ]
+    )
+
+    result = probe.derive_expected_connectivity_edges(
+        lane_summary,
+        _response(roads=[_road_links("A")]),
+        _response(junctions=[]),
+    )
+
+    assert result == {
+        ("A", 10.0, 0, "none", "A", 0.0, 0, "none", "same_road")
+    }
+
+
 def test_derive_expected_connectivity_uses_junction_first_and_last_boundaries():
     lane_summary = _response(
         roads=[
@@ -596,6 +647,62 @@ def test_derive_expected_connectivity_uses_junction_first_and_last_boundaries():
             "border",
             "junction",
         ),
+    }
+
+
+def test_derive_expected_connectivity_junction_overrides_coincident_derived_edge():
+    lane_summary = _response(
+        roads=[
+            _lane_road(
+                "A",
+                10,
+                _lane_section(
+                    0,
+                    10,
+                    _lane(-1, "driving", successor=-1),
+                    _lane(0, "none"),
+                ),
+            ),
+            _lane_road(
+                "B",
+                10,
+                _lane_section(
+                    0,
+                    10,
+                    _lane(-1, "shoulder", predecessor=-1),
+                    _lane(0, "none"),
+                ),
+            ),
+        ]
+    )
+    road_links = _response(
+        roads=[
+            _road_links("A", successor=_road_target("B", "start")),
+            _road_links("B", predecessor=_road_target("A", "end")),
+        ]
+    )
+    junction_summary = _response(
+        junctions=[
+            {
+                "junction_id": "J",
+                "connections": [
+                    {
+                        "incoming_road_id": "A",
+                        "connecting_road_id": "B",
+                        "contact_point": "start",
+                        "lane_links": [{"from_lane_id": -1, "to_lane_id": -1}],
+                    }
+                ],
+            }
+        ]
+    )
+
+    result = probe.derive_expected_connectivity_edges(
+        lane_summary, road_links, junction_summary
+    )
+
+    assert result == {
+        ("A", 0.0, -1, "driving", "B", 0.0, -1, "shoulder", "junction")
     }
 
 
@@ -793,3 +900,34 @@ def test_compact_result_keeps_per_tool_counts():
         "lane_section_count": 2,
         "driving_lane_count": 3,
     }
+
+
+@pytest.mark.parametrize(
+    ("tool", "response", "count_field", "expected_count"),
+    [
+        (
+            "get_lane_connectivity",
+            _response(edge_count=4, edges=[{}, {}, {}, {}]),
+            "edge_count",
+            4,
+        ),
+        (
+            "find_driving_lanes",
+            _response(lane_count=3, lanes=[{}, {}, {}]),
+            "lane_count",
+            3,
+        ),
+    ],
+)
+def test_compact_result_keeps_lane_query_count(tool, response, count_field, expected_count):
+    compact = probe.compact_result(
+        {
+            "file_path": "example_road/NCAP/road.xodr",
+            "tool": tool,
+            "status": "supported",
+            "reason": None,
+            "response": response,
+        }
+    )
+
+    assert compact[count_field] == expected_count

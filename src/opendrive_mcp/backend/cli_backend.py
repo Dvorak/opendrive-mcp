@@ -4,7 +4,9 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
+
+from pydantic import ValidationError
 
 from opendrive_mcp.backend.models import (
     BackendInfo,
@@ -19,9 +21,13 @@ from opendrive_mcp.backend.models import (
     RoadGeometrySummaryResponse,
     RoadLinksResponse,
     ToolError,
+    ToolResponseBase,
     ValidateBasicResponse,
 )
 from opendrive_mcp.trace.logger import file_sha256
+
+
+_ResponseT = TypeVar("_ResponseT", bound=ToolResponseBase)
 
 
 class CliBackend:
@@ -90,7 +96,13 @@ class CliBackend:
         payload = self._run_json("odr-lane-connectivity", args)
         payload.setdefault("file_path", file_path)
         payload.setdefault("road_id", road_id)
-        return LaneConnectivityResponse.model_validate(payload)
+        return self._validate_response(
+            LaneConnectivityResponse,
+            payload,
+            "odr-lane-connectivity",
+            file_path=file_path,
+            road_id=road_id,
+        )
 
     def find_driving_lanes(
         self, file_path: str, road_id: str | None = None
@@ -101,7 +113,13 @@ class CliBackend:
         payload = self._run_json("odr-find-driving-lanes", args)
         payload.setdefault("file_path", file_path)
         payload.setdefault("road_id", road_id)
-        return FindDrivingLanesResponse.model_validate(payload)
+        return self._validate_response(
+            FindDrivingLanesResponse,
+            payload,
+            "odr-find-driving-lanes",
+            file_path=file_path,
+            road_id=road_id,
+        )
 
     def list_lanes(self, file_path: str, road_id: str) -> ListLanesResponse:
         payload = self._run_json("odr-list-lanes", [file_path, road_id])
@@ -119,6 +137,26 @@ class CliBackend:
 
     def validate_basic(self, file_path: str) -> ValidateBasicResponse:
         return ValidateBasicResponse.model_validate(self._run_json("odr-validate-basic", [file_path]))
+
+    def _validate_response(
+        self,
+        response_type: type[_ResponseT],
+        payload: dict[str, Any],
+        executable_name: str,
+        *,
+        file_path: str,
+        road_id: str | None,
+    ) -> _ResponseT:
+        try:
+            return response_type.model_validate(payload)
+        except ValidationError as exc:
+            error_payload = self._error_payload(
+                "BACKEND_OUTPUT_INVALID",
+                f"Invalid output from {executable_name}: {exc}",
+            )
+            error_payload["file_path"] = file_path
+            error_payload["road_id"] = road_id
+            return response_type.model_validate(error_payload)
 
     def _run_json(self, executable_name: str, args: list[str]) -> dict[str, Any]:
         executable = self._find_executable(executable_name)

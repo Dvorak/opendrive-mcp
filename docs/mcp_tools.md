@@ -510,15 +510,21 @@ an edge that crosses from another road into the selected road.
 The public response keys are exactly `from` and `to`; they are not `from_lane` and `to_lane`.
 `connection_type` is one of `same_road`, `road_link`, or `junction`. The ordered endpoints describe
 the direction of travel represented by the backend graph. For example, ask: "Which lane transitions
-lead into road 17?" or "Show the lane connections through this junction."
+lead into road 17?" or "Show the lane connections through this junction." Every successful response
+explicitly includes `edge_count` and `edges`, and `edge_count` equals the number of entries in
+`edges`.
 
 An otherwise valid map or selected road can have no resolved edges. That is a successful response
 with `"edge_count": 0` and `"edges": []`, not an error. A missing file returns `FILE_NOT_FOUND`, an
 unknown non-empty `road_id` returns `ROAD_NOT_FOUND`, and an unreadable or invalid map returns
 `PARSE_FAILED`. If the backend cannot resolve a routing-graph endpoint, it returns
-`BACKEND_EXECUTION_FAILED`. As with every MCP tool, missing required inputs, empty strings, unknown
-arguments, and wrong input types are rejected by MCP schema validation with JSON-RPC `-32602` before
-the tool runs.
+`BACKEND_EXECUTION_FAILED`. Failure to launch the CLI or a CLI timeout uses the same code. Empty,
+non-JSON, non-object, or schema-invalid CLI output returns an `ok: false` tool response with
+`BACKEND_OUTPUT_INVALID`; this includes missing or incorrectly typed count/list fields and an
+`edge_count` that differs from the length of `edges`. As with every MCP tool, missing required
+inputs, empty strings, unknown arguments, and wrong input types are rejected by MCP schema
+validation with JSON-RPC `-32602` before the tool runs. Malformed backend output is not reported as
+`-32602`.
 
 This is a resolved topology query, not a route planner, legality evaluator, lane-width query, or
 scenario-placement decision. It includes every linked lane type exposed by the routing graph, not
@@ -595,12 +601,18 @@ all-roads filter.
 
 For example, ask: "List the driving lanes on road 17" or "Which driving lanes does this map
 contain?" A valid map or selected road with no driving lanes returns `"lane_count": 0` and
-`"lanes": []` with `ok: true`. It does not mean the map failed to load.
+`"lanes": []` with `ok: true`. It does not mean the map failed to load. Every successful response
+explicitly includes `lane_count` and `lanes`, and `lane_count` equals the number of entries in
+`lanes`.
 
 A missing file returns `FILE_NOT_FOUND`, an unknown non-empty `road_id` returns `ROAD_NOT_FOUND`,
-and an unreadable or invalid map returns `PARSE_FAILED`. MCP schema validation rejects missing
-required inputs, empty strings, unknown arguments, and wrong input types with JSON-RPC `-32602`
-before the tool runs.
+and an unreadable or invalid map returns `PARSE_FAILED`. A missing executable, launch failure, or
+timeout returns an `ok: false` `BACKEND_EXECUTION_FAILED` tool response. Empty, non-JSON,
+non-object, or schema-invalid CLI output returns an `ok: false` `BACKEND_OUTPUT_INVALID` response;
+this includes missing or incorrectly typed count/list fields and a `lane_count` that differs from
+the length of `lanes`. MCP schema validation rejects missing required inputs, empty strings, unknown
+arguments, and wrong input types with JSON-RPC `-32602` before the tool runs. Malformed backend
+output is not reported as `-32602`.
 
 This tool does not merge adjacent lane sections, infer a centerline or width, resolve connectivity,
 or determine whether a lane is suitable for a route, actor, or scenario. Use

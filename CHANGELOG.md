@@ -50,6 +50,11 @@
 
 ### Fixed
 
+- Normalized malformed successful lane-query CLI payloads to `BACKEND_OUTPUT_INVALID`, including
+  missing or incorrectly typed count/list fields and count/list mismatches, without changing error
+  payload defaults.
+- Included `edge_count` and `lane_count` in the corresponding compact Phase B corpus-probe rows.
+
 ### Deprecated
 
 ### Removed

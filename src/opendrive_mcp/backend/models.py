@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ToolError(BaseModel):
@@ -200,17 +200,53 @@ class LaneSummaryResponse(ToolResponseBase):
 
 
 class LaneConnectivityResponse(ToolResponseBase):
+    ok: bool = Field(strict=True)
     file_path: str | None = None
     road_id: str | None = None
-    edge_count: int = 0
+    edge_count: int = Field(default=0, ge=0, strict=True)
     edges: list[LaneConnectivityEdge] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def require_explicit_success_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("ok") is True:
+            missing = [field for field in ("edge_count", "edges") if field not in data]
+            if missing:
+                raise ValueError(
+                    "successful lane connectivity response is missing: " + ", ".join(missing)
+                )
+        return data
+
+    @model_validator(mode="after")
+    def require_matching_edge_count(self) -> LaneConnectivityResponse:
+        if self.ok and self.edge_count != len(self.edges):
+            raise ValueError("edge_count must equal the number of edges")
+        return self
 
 
 class FindDrivingLanesResponse(ToolResponseBase):
+    ok: bool = Field(strict=True)
     file_path: str | None = None
     road_id: str | None = None
-    lane_count: int = 0
+    lane_count: int = Field(default=0, ge=0, strict=True)
     lanes: list[DrivingLaneRecord] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def require_explicit_success_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("ok") is True:
+            missing = [field for field in ("lane_count", "lanes") if field not in data]
+            if missing:
+                raise ValueError(
+                    "successful driving-lane response is missing: " + ", ".join(missing)
+                )
+        return data
+
+    @model_validator(mode="after")
+    def require_matching_lane_count(self) -> FindDrivingLanesResponse:
+        if self.ok and self.lane_count != len(self.lanes):
+            raise ValueError("lane_count must equal the number of lanes")
+        return self
 
 
 class ListLanesResponse(ToolResponseBase):

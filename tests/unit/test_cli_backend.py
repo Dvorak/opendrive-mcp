@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
+import pytest
+
+from opendrive_mcp import server
 from opendrive_mcp.backend.cli_backend import CliBackend
 
 
@@ -101,11 +105,16 @@ def test_lane_query_backend_methods_use_exact_commands_and_optional_filters(monk
 
     def fake_run_json(executable_name, args):
         calls.append((executable_name, args))
-        return {
+        payload = {
             "ok": True,
             "warnings": [],
             "backend": backend.backend_info.model_dump(mode="json"),
         }
+        if executable_name == "odr-lane-connectivity":
+            payload.update(edge_count=0, edges=[])
+        else:
+            payload.update(lane_count=0, lanes=[])
+        return payload
 
     monkeypatch.setattr(backend, "_run_json", fake_run_json)
 
@@ -118,8 +127,188 @@ def test_lane_query_backend_methods_use_exact_commands_and_optional_filters(monk
     ]
     assert connectivity.file_path == "map.xodr"
     assert connectivity.road_id == "17"
+    assert connectivity.ok is True
     assert driving_lanes.file_path == "map.xodr"
     assert driving_lanes.road_id is None
+    assert driving_lanes.ok is True
+
+
+def _connectivity_edge():
+    return {
+        "from": {
+            "road_id": "1",
+            "lane_section_s0": 0.0,
+            "lane_id": -1,
+            "lane_type": "driving",
+        },
+        "to": {
+            "road_id": "1",
+            "lane_section_s0": 10.0,
+            "lane_id": -1,
+            "lane_type": "driving",
+        },
+        "connection_type": "same_road",
+    }
+
+
+def _driving_lane():
+    return {
+        "road_id": "1",
+        "road_name": "Road 1",
+        "junction_id": None,
+        "lane_section_s0": 0.0,
+        "lane_section_s_end": 10.0,
+        "lane_id": -1,
+        "lane_type": "driving",
+        "side": "right",
+        "length_m": 10.0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("method_name", "executable_name", "count_field", "items_field", "item"),
+    [
+        (
+            "get_lane_connectivity",
+            "odr-lane-connectivity",
+            "edge_count",
+            "edges",
+            _connectivity_edge(),
+        ),
+        (
+            "find_driving_lanes",
+            "odr-find-driving-lanes",
+            "lane_count",
+            "lanes",
+            _driving_lane(),
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "malformation",
+    ["missing-count", "missing-list", "wrong-count-type", "wrong-list-type", "count-mismatch"],
+)
+def test_lane_query_backend_normalizes_malformed_success_payloads(
+    monkeypatch,
+    method_name,
+    executable_name,
+    count_field,
+    items_field,
+    item,
+    malformation,
+):
+    backend = CliBackend()
+    payload = {
+        "ok": True,
+        count_field: 0,
+        items_field: [],
+        "warnings": [],
+        "backend": backend.backend_info.model_dump(mode="json"),
+    }
+    if malformation == "missing-count":
+        payload.pop(count_field)
+    elif malformation == "missing-list":
+        payload.pop(items_field)
+    elif malformation == "wrong-count-type":
+        payload[count_field] = "0"
+    elif malformation == "wrong-list-type":
+        payload[items_field] = {}
+    else:
+        payload[items_field] = [item]
+
+    def fake_run_json(actual_executable_name, args):
+        assert actual_executable_name == executable_name
+        assert args == ["map.xodr", "17"]
+        return payload
+
+    monkeypatch.setattr(backend, "_run_json", fake_run_json)
+
+    response = getattr(backend, method_name)("map.xodr", "17")
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "BACKEND_OUTPUT_INVALID"
+    assert response.file_path == "map.xodr"
+    assert response.road_id == "17"
+    assert getattr(response, count_field) == 0
+    assert getattr(response, items_field) == []
+
+
+@pytest.mark.parametrize(
+    ("method_name", "count_field", "items_field"),
+    [
+        ("get_lane_connectivity", "edge_count", "edges"),
+        ("find_driving_lanes", "lane_count", "lanes"),
+    ],
+)
+def test_lane_query_backend_preserves_error_payload_defaults(
+    monkeypatch, method_name, count_field, items_field
+):
+    backend = CliBackend()
+    monkeypatch.setattr(
+        backend,
+        "_run_json",
+        lambda executable_name, args: {
+            "ok": False,
+            "warnings": [],
+            "error": {"code": "ROAD_NOT_FOUND", "message": "missing road"},
+            "backend": backend.backend_info.model_dump(mode="json"),
+        },
+    )
+
+    response = getattr(backend, method_name)("map.xodr", "missing")
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+    assert getattr(response, count_field) == 0
+    assert getattr(response, items_field) == []
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "method_name", "count_field", "items_field"),
+    [
+        ("get_lane_connectivity", "get_lane_connectivity", "edge_count", "edges"),
+        ("find_driving_lanes", "find_driving_lanes", "lane_count", "lanes"),
+    ],
+)
+def test_malformed_lane_backend_output_is_a_tool_error_not_mcp_invalid_params(
+    monkeypatch, tool_name, method_name, count_field, items_field
+):
+    backend = CliBackend()
+    monkeypatch.setattr(
+        backend,
+        "_run_json",
+        lambda executable_name, args: {
+            "ok": True,
+            count_field: 0,
+            items_field: {},
+            "warnings": [],
+            "backend": backend.backend_info.model_dump(mode="json"),
+        },
+    )
+
+    def call_tool(file_path, road_id=None):
+        return getattr(backend, method_name)(file_path, road_id)
+
+    monkeypatch.setattr(server, tool_name, call_tool)
+
+    response = server.handle_mcp_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": {"file_path": "map.xodr"}},
+        }
+    )
+
+    assert response is not None
+    assert "error" not in response
+    payload = json.loads(response["result"]["content"][0]["text"])
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "BACKEND_OUTPUT_INVALID"
+    assert payload[count_field] == 0
+    assert payload[items_field] == []
 
 
 def test_phase_b_backend_does_not_treat_empty_filter_as_omitted(monkeypatch):
