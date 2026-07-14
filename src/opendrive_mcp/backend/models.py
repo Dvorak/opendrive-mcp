@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ToolError(BaseModel):
@@ -136,6 +136,33 @@ class LaneInfo(BaseModel):
     side: str
 
 
+class LaneConnectivityEndpoint(BaseModel):
+    road_id: str
+    lane_section_s0: float
+    lane_id: int
+    lane_type: str
+
+
+class LaneConnectivityEdge(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_lane: LaneConnectivityEndpoint = Field(alias="from")
+    to_lane: LaneConnectivityEndpoint = Field(alias="to")
+    connection_type: Literal["same_road", "road_link", "junction"]
+
+
+class DrivingLaneRecord(BaseModel):
+    road_id: str
+    road_name: str = ""
+    junction_id: str | None = None
+    lane_section_s0: float
+    lane_section_s_end: float
+    lane_id: int
+    lane_type: Literal["driving"] = "driving"
+    side: Literal["left", "right"]
+    length_m: float
+
+
 class MapSummary(ToolResponseBase):
     file_path: str | None = None
     file_hash: str | None = None
@@ -170,6 +197,20 @@ class LaneSummaryResponse(ToolResponseBase):
     file_path: str | None = None
     road_id: str | None = None
     roads: list[RoadLaneSummary] = Field(default_factory=list)
+
+
+class LaneConnectivityResponse(ToolResponseBase):
+    file_path: str | None = None
+    road_id: str | None = None
+    edge_count: int = 0
+    edges: list[LaneConnectivityEdge] = Field(default_factory=list)
+
+
+class FindDrivingLanesResponse(ToolResponseBase):
+    file_path: str | None = None
+    road_id: str | None = None
+    lane_count: int = 0
+    lanes: list[DrivingLaneRecord] = Field(default_factory=list)
 
 
 class ListLanesResponse(ToolResponseBase):

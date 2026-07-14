@@ -2,9 +2,11 @@ from pathlib import Path
 
 from opendrive_mcp.backend import get_backend
 from opendrive_mcp.tools.get_junction_summary import get_junction_summary
+from opendrive_mcp.tools.get_lane_connectivity import get_lane_connectivity
 from opendrive_mcp.tools.get_lane_summary import get_lane_summary
 from opendrive_mcp.tools.get_road_geometry_summary import get_road_geometry_summary
 from opendrive_mcp.tools.get_road_links import get_road_links
+from opendrive_mcp.tools.find_driving_lanes import find_driving_lanes
 from opendrive_mcp.tools.list_lanes import list_lanes
 from opendrive_mcp.tools.list_roads import list_roads
 from opendrive_mcp.tools.summarize_map import summarize_map
@@ -182,6 +184,69 @@ def test_get_lane_summary_reports_unknown_road(monkeypatch, tmp_path):
         road_id="17",
         run_id="test-lane-summary-missing",
         runs_dir=tmp_path,
+    )
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+
+
+def test_get_lane_connectivity_returns_directed_edges(monkeypatch, tmp_path):
+    file_path = tmp_path / "map.xodr"
+    file_path.write_text("<OpenDRIVE />", encoding="utf-8")
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_lane_connectivity(
+        str(file_path), run_id="lane-connectivity", runs_dir=tmp_path
+    )
+
+    assert response.ok is True
+    assert response.edge_count == len(response.edges)
+    assert response.edges[0].from_lane.road_id == "1"
+    assert response.edges[0].to_lane.road_id == "2"
+    assert response.edges[0].connection_type == "road_link"
+
+
+def test_get_lane_connectivity_reports_unknown_road(monkeypatch, tmp_path):
+    file_path = tmp_path / "map.xodr"
+    file_path.write_text("<OpenDRIVE />", encoding="utf-8")
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = get_lane_connectivity(
+        str(file_path), road_id="17", run_id="lane-connectivity-missing", runs_dir=tmp_path
+    )
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+
+
+def test_find_driving_lanes_preserves_lane_sections(monkeypatch, tmp_path):
+    file_path = tmp_path / "map.xodr"
+    file_path.write_text("<OpenDRIVE />", encoding="utf-8")
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = find_driving_lanes(
+        str(file_path), road_id="1", run_id="driving-lanes", runs_dir=tmp_path
+    )
+
+    assert [(lane.lane_section_s0, lane.lane_id) for lane in response.lanes] == [
+        (0.0, -1),
+        (0.0, 1),
+        (50.0, -1),
+        (50.0, 1),
+    ]
+    assert {lane.lane_type for lane in response.lanes} == {"driving"}
+    assert {lane.junction_id for lane in response.lanes} == {None}
+
+
+def test_find_driving_lanes_reports_unknown_road(monkeypatch, tmp_path):
+    file_path = tmp_path / "map.xodr"
+    file_path.write_text("<OpenDRIVE />", encoding="utf-8")
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+
+    response = find_driving_lanes(
+        str(file_path), road_id="17", run_id="driving-lanes-missing", runs_dir=tmp_path
     )
 
     assert response.ok is False

@@ -4,7 +4,12 @@ from pathlib import Path
 
 from opendrive_mcp.backend.models import (
     BackendInfo,
+    DrivingLaneRecord,
+    FindDrivingLanesResponse,
     JunctionSummaryResponse,
+    LaneConnectivityEdge,
+    LaneConnectivityEndpoint,
+    LaneConnectivityResponse,
     LaneInfo,
     LaneSectionSummary,
     LaneSummary,
@@ -197,6 +202,109 @@ class MockBackend:
                     ],
                 )
             ],
+            warnings=[],
+            backend=self.backend_info,
+        )
+
+    def get_lane_connectivity(
+        self, file_path: str, road_id: str | None = None
+    ) -> LaneConnectivityResponse:
+        missing = self._missing_file_response(file_path)
+        if missing is not None:
+            return LaneConnectivityResponse(
+                file_path=file_path, road_id=road_id, edges=[], **missing
+            )
+        if road_id not in {None, "1", "2"}:
+            return LaneConnectivityResponse(
+                ok=False,
+                file_path=file_path,
+                road_id=road_id,
+                edges=[],
+                warnings=[],
+                error=ToolError(code="ROAD_NOT_FOUND", message=f"Road id {road_id} was not found."),
+                backend=self.backend_info,
+            )
+        edges = [
+            LaneConnectivityEdge(
+                from_lane=LaneConnectivityEndpoint(
+                    road_id="1", lane_section_s0=50.0, lane_id=-1, lane_type="driving"
+                ),
+                to_lane=LaneConnectivityEndpoint(
+                    road_id="2", lane_section_s0=0.0, lane_id=-1, lane_type="driving"
+                ),
+                connection_type="road_link",
+            )
+        ]
+        return LaneConnectivityResponse(
+            ok=True,
+            file_path=file_path,
+            road_id=road_id,
+            edge_count=len(edges),
+            edges=edges,
+            warnings=[],
+            backend=self.backend_info,
+        )
+
+    def find_driving_lanes(
+        self, file_path: str, road_id: str | None = None
+    ) -> FindDrivingLanesResponse:
+        missing = self._missing_file_response(file_path)
+        if missing is not None:
+            return FindDrivingLanesResponse(
+                file_path=file_path, road_id=road_id, lanes=[], **missing
+            )
+        if road_id not in {None, "1", "2"}:
+            return FindDrivingLanesResponse(
+                ok=False,
+                file_path=file_path,
+                road_id=road_id,
+                lanes=[],
+                warnings=[],
+                error=ToolError(code="ROAD_NOT_FOUND", message=f"Road id {road_id} was not found."),
+                backend=self.backend_info,
+            )
+        lanes = [
+            DrivingLaneRecord(
+                road_id="1",
+                lane_section_s0=0.0,
+                lane_section_s_end=50.0,
+                lane_id=-1,
+                side="right",
+                length_m=50.0,
+            ),
+            DrivingLaneRecord(
+                road_id="1",
+                lane_section_s0=0.0,
+                lane_section_s_end=50.0,
+                lane_id=1,
+                side="left",
+                length_m=50.0,
+            ),
+            DrivingLaneRecord(
+                road_id="1",
+                lane_section_s0=50.0,
+                lane_section_s_end=100.0,
+                lane_id=-1,
+                side="right",
+                length_m=50.0,
+            ),
+            DrivingLaneRecord(
+                road_id="1",
+                lane_section_s0=50.0,
+                lane_section_s_end=100.0,
+                lane_id=1,
+                side="left",
+                length_m=50.0,
+            ),
+        ]
+        if road_id == "2":
+            lanes = []
+        return FindDrivingLanesResponse(
+            ok=True,
+            file_path=file_path,
+            road_id=road_id,
+            lane_count=len(lanes),
+            lanes=lanes,
             warnings=[],
             backend=self.backend_info,
         )

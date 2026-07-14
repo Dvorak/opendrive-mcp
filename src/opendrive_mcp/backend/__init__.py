@@ -6,7 +6,12 @@ from opendrive_mcp.backend.cli_backend import CliBackend
 from opendrive_mcp.backend.mock_backend import MockBackend
 from opendrive_mcp.backend.models import (
     BackendInfo,
+    DrivingLaneRecord,
+    FindDrivingLanesResponse,
     JunctionSummaryResponse,
+    LaneConnectivityEdge,
+    LaneConnectivityEndpoint,
+    LaneConnectivityResponse,
     LaneInfo,
     LaneSummaryResponse,
     GetXyzResponse,
@@ -32,7 +37,12 @@ def get_backend() -> MockBackend | CliBackend:
 __all__ = [
     "BackendInfo",
     "CliBackend",
+    "DrivingLaneRecord",
+    "FindDrivingLanesResponse",
     "JunctionSummaryResponse",
+    "LaneConnectivityEdge",
+    "LaneConnectivityEndpoint",
+    "LaneConnectivityResponse",
     "LaneInfo",
     "LaneSummaryResponse",
     "GetXyzResponse",

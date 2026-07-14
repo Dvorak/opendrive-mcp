@@ -7,7 +7,9 @@ from collections.abc import Callable
 from typing import Any
 
 from opendrive_mcp.tools import (
+    find_driving_lanes,
     get_junction_summary,
+    get_lane_connectivity,
     get_lane_summary,
     get_road_geometry_summary,
     get_road_links,
@@ -126,6 +128,40 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "get_lane_connectivity",
+        "description": "Report directed driving-lane connectivity for one road or all roads. Omit an unused road ID instead of passing an empty string.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "minLength": 1},
+                "road_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional road filter. Omit for all roads; never pass an empty string.",
+                },
+            },
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "find_driving_lanes",
+        "description": "Find driving lanes without merging lane sections. Omit an unused road ID instead of passing an empty string.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "minLength": 1},
+                "road_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional road filter. Omit for all roads; never pass an empty string.",
+                },
+            },
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "get_xyz",
         "description": "Convert OpenDRIVE road coordinates to world coordinates.",
         "inputSchema": {
@@ -217,13 +253,15 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         "get_road_links": get_road_links,
         "get_junction_summary": get_junction_summary,
         "get_lane_summary": get_lane_summary,
+        "get_lane_connectivity": get_lane_connectivity,
+        "find_driving_lanes": find_driving_lanes,
         "list_lanes": list_lanes,
         "get_xyz": get_xyz,
         "validate_basic": validate_basic,
     }
     validated_arguments = _validate_tool_arguments(name, arguments)
     response = dispatch[name](**validated_arguments)
-    return response.model_dump(mode="json")
+    return response.model_dump(mode="json", by_alias=True)
 
 
 def handle_mcp_message(message: dict[str, Any]) -> dict[str, Any] | None:

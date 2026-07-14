@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 
@@ -208,6 +209,91 @@ def test_mcp_stdio_lists_and_calls_tools(tmp_path):
         )
         assert empty_filter["error"]["code"] == -32602
         assert "road_id must not be empty" in empty_filter["error"]["message"]
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_mcp_stdio_lane_query_contracts(tmp_path):
+    file_path = tmp_path / "map.xodr"
+    file_path.write_text("<OpenDRIVE />", encoding="utf-8")
+    process = subprocess.Popen(
+        [sys.executable, "-m", "opendrive_mcp.server", "--mcp"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "OPENDRIVE_MCP_BACKEND": "mock"},
+    )
+    try:
+        listed = _request(process, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert {"get_lane_connectivity", "find_driving_lanes"} <= {
+            tool["name"] for tool in listed["result"]["tools"]
+        }
+        schema_by_name = {tool["name"]: tool for tool in listed["result"]["tools"]}
+        assert schema_by_name["get_lane_connectivity"]["inputSchema"]["additionalProperties"] is False
+        assert schema_by_name["find_driving_lanes"]["inputSchema"]["required"] == ["file_path"]
+
+        connectivity_called = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_lane_connectivity",
+                    "arguments": {"file_path": str(file_path)},
+                },
+            },
+        )
+        connectivity_result = json.loads(connectivity_called["result"]["content"][0]["text"])
+        assert connectivity_result["ok"] is True
+        assert connectivity_result["edges"][0]["from"]["road_id"] == "1"
+        assert connectivity_result["edges"][0]["to"]["road_id"] == "2"
+
+        lanes_called = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "find_driving_lanes",
+                    "arguments": {"file_path": str(file_path), "road_id": "1"},
+                },
+            },
+        )
+        lanes_result = json.loads(lanes_called["result"]["content"][0]["text"])
+        assert lanes_result["ok"] is True
+        assert lanes_result["lane_count"] == 4
+
+        empty_road_id = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_lane_connectivity",
+                    "arguments": {"file_path": str(file_path), "road_id": ""},
+                },
+            },
+        )
+        assert empty_road_id["error"]["code"] == -32602
+
+        unexpected_run_id = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "find_driving_lanes",
+                    "arguments": {"file_path": str(file_path), "run_id": "untrusted"},
+                },
+            },
+        )
+        assert unexpected_run_id["error"]["code"] == -32602
     finally:
         process.terminate()
         process.wait(timeout=5)
