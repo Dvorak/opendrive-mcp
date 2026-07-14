@@ -50,6 +50,96 @@ def _driving_lane(**values):
     }
 
 
+def _lane(lane_id, lane_type, *, predecessor=None, successor=None):
+    return {
+        "lane_id": lane_id,
+        "type": lane_type,
+        "side": "left" if lane_id > 0 else "center" if lane_id == 0 else "right",
+        "level": False,
+        "predecessor_lane_id": predecessor,
+        "successor_lane_id": successor,
+    }
+
+
+def _lane_section(s0, s_end, *lanes):
+    ordered_lanes = sorted(lanes, key=lambda lane: lane["lane_id"])
+    return {
+        "s0": float(s0),
+        "s_end": float(s_end),
+        "length_m": float(s_end - s0),
+        "lane_count": len(ordered_lanes),
+        "driving_lane_count": sum(lane["type"] == "driving" for lane in ordered_lanes),
+        "lanes": ordered_lanes,
+    }
+
+
+def _lane_road(road_id, length_m, *sections):
+    return {
+        "road_id": road_id,
+        "name": "",
+        "length_m": float(length_m),
+        "lane_section_count": len(sections),
+        "lane_sections": list(sections),
+    }
+
+
+def _road_links(road_id, *, predecessor=None, successor=None):
+    return {
+        "road_id": road_id,
+        "predecessor": predecessor,
+        "successor": successor,
+        "neighbors": [],
+    }
+
+
+def _road_target(element_id, contact_point, *, element_type="road"):
+    return {
+        "element_type": element_type,
+        "element_id": element_id,
+        "contact_point": contact_point,
+    }
+
+
+def _linked_lane_baselines():
+    lane_summary = _response(
+        roads=[
+            _lane_road(
+                "1",
+                20,
+                _lane_section(
+                    0,
+                    10,
+                    _lane(-1, "driving", successor=-1),
+                    _lane(0, "none"),
+                ),
+                _lane_section(
+                    10,
+                    20,
+                    _lane(-1, "shoulder", predecessor=-1),
+                    _lane(0, "none"),
+                ),
+            )
+        ]
+    )
+    road_links = _response(roads=[_road_links("1")])
+    junction_summary = _response(junctions=[])
+    return lane_summary, road_links, junction_summary
+
+
+def _classify_connectivity(payload, *, lane_summary, expected_edges):
+    lane_by_key, driving_lane_keys = probe.build_lane_baselines(lane_summary)
+    return probe.classify_result(
+        "get_lane_connectivity",
+        payload,
+        expected_road_ids=[road["road_id"] for road in lane_summary["roads"]],
+        expected_road_lengths={road["road_id"]: road["length_m"] for road in lane_summary["roads"]},
+        expected_junction_count=0,
+        lane_by_key=lane_by_key,
+        driving_lane_keys=driving_lane_keys,
+        expected_connectivity_edges=expected_edges,
+    )
+
+
 def test_classify_accepts_valid_map_without_junctions():
     result = probe.classify_result(
         "get_junction_summary",
@@ -259,6 +349,271 @@ def test_classify_rejects_invalid_or_nondeterministic_connectivity(edges, expect
     assert result == {"status": "failed", "reason": expected_reason}
 
 
+def test_classify_rejects_empty_connectivity_when_raw_baselines_imply_edges():
+    lane_summary, road_links, junction_summary = _linked_lane_baselines()
+    expected_edges = probe.derive_expected_connectivity_edges(
+        lane_summary, road_links, junction_summary
+    )
+
+    result = _classify_connectivity(
+        _response(file_path="map.xodr", road_id=None, edge_count=0, edges=[]),
+        lane_summary=lane_summary,
+        expected_edges=expected_edges,
+    )
+
+    assert result == {"status": "failed", "reason": "CONNECTIVITY_EDGE_MISMATCH"}
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [
+            _connectivity_edge(
+                to_lane={
+                    "road_id": "1",
+                    "lane_section_s0": 10.0,
+                    "lane_id": -1,
+                    "lane_type": "shoulder",
+                }
+            ),
+            _connectivity_edge(
+                from_lane={
+                    "road_id": "1",
+                    "lane_section_s0": 10.0,
+                    "lane_id": -1,
+                    "lane_type": "shoulder",
+                },
+                to_lane={
+                    "road_id": "1",
+                    "lane_section_s0": 0.0,
+                    "lane_id": -1,
+                    "lane_type": "driving",
+                },
+            ),
+        ],
+        [
+            _connectivity_edge(
+                to_lane={
+                    "road_id": "1",
+                    "lane_section_s0": 10.0,
+                    "lane_id": -1,
+                    "lane_type": "shoulder",
+                },
+                connection_type="road_link",
+            )
+        ],
+    ],
+    ids=["fabricated-extra-edge", "wrong-connection-type"],
+)
+def test_classify_rejects_connectivity_that_differs_from_exact_raw_baseline(edges):
+    lane_summary, road_links, junction_summary = _linked_lane_baselines()
+    expected_edges = probe.derive_expected_connectivity_edges(
+        lane_summary, road_links, junction_summary
+    )
+
+    result = _classify_connectivity(
+        _response(file_path="map.xodr", road_id=None, edge_count=len(edges), edges=edges),
+        lane_summary=lane_summary,
+        expected_edges=expected_edges,
+    )
+
+    assert result == {"status": "failed", "reason": "CONNECTIVITY_EDGE_MISMATCH"}
+
+
+def test_classify_accepts_empty_connectivity_only_when_raw_baseline_is_empty():
+    lane_summary = _response(
+        roads=[
+            _lane_road(
+                "1",
+                10,
+                _lane_section(0, 10, _lane(-1, "driving"), _lane(0, "none")),
+            )
+        ]
+    )
+    expected_edges = probe.derive_expected_connectivity_edges(
+        lane_summary,
+        _response(roads=[_road_links("1")]),
+        _response(junctions=[]),
+    )
+
+    result = _classify_connectivity(
+        _response(file_path="map.xodr", road_id=None, edge_count=0, edges=[]),
+        lane_summary=lane_summary,
+        expected_edges=expected_edges,
+    )
+
+    assert expected_edges == set()
+    assert result == {"status": "supported", "reason": None}
+
+
+def test_derive_expected_connectivity_respects_lane_direction_and_road_boundaries():
+    lane_summary = _response(
+        roads=[
+            _lane_road(
+                "A",
+                20,
+                _lane_section(
+                    0,
+                    10,
+                    _lane(-1, "driving", successor=-2),
+                    _lane(0, "none"),
+                    _lane(1, "shoulder", predecessor=2),
+                ),
+                _lane_section(
+                    10,
+                    20,
+                    _lane(-2, "shoulder", predecessor=-1, successor=-3),
+                    _lane(0, "none"),
+                    _lane(2, "driving", predecessor=1),
+                ),
+            ),
+            _lane_road(
+                "B",
+                30,
+                _lane_section(0, 20, _lane(0, "none")),
+                _lane_section(20, 30, _lane(0, "none"), _lane(2, "border")),
+            ),
+            _lane_road(
+                "C",
+                30,
+                _lane_section(0, 15, _lane(-3, "border"), _lane(0, "none")),
+                _lane_section(15, 30, _lane(0, "none")),
+            ),
+        ]
+    )
+    road_links = _response(
+        roads=[
+            _road_links(
+                "A",
+                predecessor=_road_target("B", "end"),
+                successor=_road_target("C", "start"),
+            ),
+            _road_links("B"),
+            _road_links("C"),
+        ]
+    )
+
+    result = probe.derive_expected_connectivity_edges(
+        lane_summary, road_links, _response(junctions=[])
+    )
+
+    assert result == {
+        ("A", 0.0, -1, "driving", "A", 10.0, -2, "shoulder", "same_road"),
+        ("A", 10.0, 2, "driving", "A", 0.0, 1, "shoulder", "same_road"),
+        ("A", 0.0, 1, "shoulder", "B", 20.0, 2, "border", "road_link"),
+        ("A", 10.0, -2, "shoulder", "C", 0.0, -3, "border", "road_link"),
+    }
+
+
+def test_derive_expected_connectivity_uses_junction_first_and_last_boundaries():
+    lane_summary = _response(
+        roads=[
+            _lane_road(
+                "I-last",
+                24,
+                _lane_section(0, 12, _lane(0, "none")),
+                _lane_section(12, 24, _lane(-1, "driving"), _lane(0, "none")),
+            ),
+            _lane_road(
+                "C-end",
+                28,
+                _lane_section(0, 14, _lane(0, "none")),
+                _lane_section(14, 28, _lane(-2, "shoulder"), _lane(0, "none")),
+            ),
+            _lane_road(
+                "I-first",
+                32,
+                _lane_section(0, 16, _lane(0, "none"), _lane(1, "driving")),
+                _lane_section(16, 32, _lane(0, "none")),
+            ),
+            _lane_road(
+                "C-start",
+                36,
+                _lane_section(0, 18, _lane(0, "none"), _lane(2, "border")),
+                _lane_section(18, 36, _lane(0, "none")),
+            ),
+        ]
+    )
+    road_links = _response(
+        roads=[
+            _road_links("I-last", successor=_road_target("J-last", None, element_type="junction")),
+            _road_links("C-end"),
+            _road_links(
+                "I-first", predecessor=_road_target("J-first", None, element_type="junction")
+            ),
+            _road_links("C-start"),
+        ]
+    )
+    junction_summary = _response(
+        junctions=[
+            {
+                "junction_id": "J-last",
+                "connections": [
+                    {
+                        "incoming_road_id": "I-last",
+                        "connecting_road_id": "C-end",
+                        "contact_point": "end",
+                        "lane_links": [{"from_lane_id": -1, "to_lane_id": -2}],
+                    }
+                ],
+            },
+            {
+                "junction_id": "J-first",
+                "connections": [
+                    {
+                        "incoming_road_id": "I-first",
+                        "connecting_road_id": "C-start",
+                        "contact_point": "start",
+                        "lane_links": [{"from_lane_id": 1, "to_lane_id": 2}],
+                    }
+                ],
+            },
+        ]
+    )
+
+    result = probe.derive_expected_connectivity_edges(lane_summary, road_links, junction_summary)
+
+    assert result == {
+        (
+            "I-last",
+            12.0,
+            -1,
+            "driving",
+            "C-end",
+            14.0,
+            -2,
+            "shoulder",
+            "junction",
+        ),
+        (
+            "I-first",
+            0.0,
+            1,
+            "driving",
+            "C-start",
+            0.0,
+            2,
+            "border",
+            "junction",
+        ),
+    }
+
+
+def test_classify_reports_connectivity_baseline_derivation_failure_explicitly():
+    result = probe.classify_result(
+        "get_lane_connectivity",
+        _response(file_path="map.xodr", road_id=None, edge_count=0, edges=[]),
+        expected_road_ids=["1"],
+        expected_road_lengths={"1": 10.0},
+        expected_junction_count=0,
+        lane_by_key=LANE_BY_KEY,
+        driving_lane_keys=DRIVING_LANE_KEYS,
+        expected_connectivity_edges=None,
+    )
+
+    assert result == {"status": "failed", "reason": "CONNECTIVITY_BASELINE_FAILED"}
+
+
 @pytest.mark.parametrize(
     ("lanes", "expected_reason"),
     [
@@ -382,9 +737,7 @@ def test_probe_file_runs_every_phase_b_tool(monkeypatch, tmp_path):
     monkeypatch.setattr(
         probe,
         "list_roads",
-        lambda path, run_id=None: Response(
-            _response(roads=[{"road_id": "1", "length_m": 10.0}])
-        ),
+        lambda path, run_id=None: Response(_response(roads=[{"road_id": "1", "length_m": 10.0}])),
     )
     monkeypatch.setattr(
         probe,

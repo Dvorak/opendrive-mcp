@@ -28,6 +28,12 @@ PHASE_B_TOOLS = (
     "find_driving_lanes",
 )
 UNSUPPORTED_ERROR_CODES: dict[str, set[str]] = {tool: set() for tool in PHASE_B_TOOLS}
+LaneKey = tuple[str, float, int]
+ConnectivityEdgeKey = tuple[str, float, int, str, str, float, int, str, str]
+
+
+class ConnectivityBaselineError(ValueError):
+    pass
 
 
 def lane_key(record: dict[str, Any]) -> tuple[str, float, int] | None:
@@ -43,9 +49,9 @@ def lane_key(record: dict[str, Any]) -> tuple[str, float, int] | None:
 
 def build_lane_baselines(
     payload: dict[str, Any],
-) -> tuple[dict[tuple[str, float, int], dict[str, Any]], set[tuple[str, float, int]]]:
-    lane_by_key: dict[tuple[str, float, int], dict[str, Any]] = {}
-    driving_lane_keys: set[tuple[str, float, int]] = set()
+) -> tuple[dict[LaneKey, dict[str, Any]], set[LaneKey]]:
+    lane_by_key: dict[LaneKey, dict[str, Any]] = {}
+    driving_lane_keys: set[LaneKey] = set()
     for road in payload["roads"]:
         for section in road["lane_sections"]:
             for lane in section["lanes"]:
@@ -56,19 +62,219 @@ def build_lane_baselines(
     return lane_by_key, driving_lane_keys
 
 
+def derive_expected_connectivity_edges(
+    lane_summary: dict[str, Any],
+    road_links: dict[str, Any],
+    junction_summary: dict[str, Any],
+) -> set[ConnectivityEdgeKey]:
+    lane_roads = lane_summary.get("roads")
+    link_roads = road_links.get("roads")
+    junctions = junction_summary.get("junctions")
+    if not isinstance(lane_roads, list):
+        raise ConnectivityBaselineError("lane summary roads are unavailable")
+    if not isinstance(link_roads, list):
+        raise ConnectivityBaselineError("road-link roads are unavailable")
+    if not isinstance(junctions, list):
+        raise ConnectivityBaselineError("junction summaries are unavailable")
+
+    road_sections: dict[str, list[float]] = {}
+    lane_records: dict[LaneKey, dict[str, Any]] = {}
+    lane_types: dict[LaneKey, str] = {}
+    section_indices: dict[tuple[str, float], int] = {}
+    for road in lane_roads:
+        if not isinstance(road, dict) or not isinstance(road.get("road_id"), str):
+            raise ConnectivityBaselineError("lane summary contains an invalid road")
+        road_id = road["road_id"]
+        sections = road.get("lane_sections")
+        if road_id in road_sections or not isinstance(sections, list) or not sections:
+            raise ConnectivityBaselineError(f"lane sections are invalid for road {road_id}")
+        section_starts: list[float] = []
+        for section_index, section in enumerate(sections):
+            if not isinstance(section, dict) or not isinstance(section.get("s0"), (int, float)):
+                raise ConnectivityBaselineError(f"lane section is invalid for road {road_id}")
+            section_s0 = float(section["s0"])
+            lanes = section.get("lanes")
+            if section_s0 in section_starts or not isinstance(lanes, list):
+                raise ConnectivityBaselineError(f"lane section is invalid for road {road_id}")
+            section_starts.append(section_s0)
+            section_indices[(road_id, section_s0)] = section_index
+            for lane in lanes:
+                if (
+                    not isinstance(lane, dict)
+                    or not isinstance(lane.get("lane_id"), int)
+                    or not isinstance(lane.get("type"), str)
+                ):
+                    raise ConnectivityBaselineError(f"lane record is invalid for road {road_id}")
+                for relation in ("predecessor_lane_id", "successor_lane_id"):
+                    relation_id = lane.get(relation)
+                    if relation_id is not None and not isinstance(relation_id, int):
+                        raise ConnectivityBaselineError(
+                            f"lane relation is invalid for road {road_id}"
+                        )
+                key = (road_id, section_s0, lane["lane_id"])
+                if key in lane_records:
+                    raise ConnectivityBaselineError(f"duplicate lane identity {key}")
+                lane_records[key] = lane
+                lane_types[key] = lane["type"]
+        road_sections[road_id] = section_starts
+
+    links_by_road: dict[str, dict[str, Any]] = {}
+    for road in link_roads:
+        if not isinstance(road, dict) or not isinstance(road.get("road_id"), str):
+            raise ConnectivityBaselineError("road-link summary contains an invalid road")
+        road_id = road["road_id"]
+        if road_id in links_by_road:
+            raise ConnectivityBaselineError(f"duplicate road-link summary for road {road_id}")
+        for relation in ("predecessor", "successor"):
+            target = road.get(relation)
+            if target is None:
+                continue
+            if (
+                not isinstance(target, dict)
+                or target.get("element_type") not in {"road", "junction"}
+                or not isinstance(target.get("element_id"), str)
+                or target.get("contact_point") not in {None, "start", "end"}
+            ):
+                raise ConnectivityBaselineError(f"invalid {relation} target for road {road_id}")
+        links_by_road[road_id] = road
+    missing_links = set(road_sections) - set(links_by_road)
+    if missing_links:
+        raise ConnectivityBaselineError(
+            "road-link summaries are missing roads: " + ", ".join(sorted(missing_links))
+        )
+
+    def adjacent_lane(key: LaneKey, predecessor: bool) -> LaneKey | None:
+        road_id, section_s0, _ = key
+        relation = "predecessor" if predecessor else "successor"
+        relation_id = lane_records[key].get(f"{relation}_lane_id")
+        if relation_id is None:
+            return None
+
+        sections = road_sections[road_id]
+        adjacent_index = section_indices[(road_id, section_s0)] + (-1 if predecessor else 1)
+        adjacent_road_id = road_id
+        if 0 <= adjacent_index < len(sections):
+            adjacent_s0 = sections[adjacent_index]
+        else:
+            target = links_by_road[road_id].get(relation)
+            if (
+                not isinstance(target, dict)
+                or target.get("element_type") != "road"
+                or target.get("contact_point") not in {"start", "end"}
+            ):
+                return None
+            adjacent_road_id = target["element_id"]
+            target_sections = road_sections.get(adjacent_road_id)
+            if not target_sections:
+                return None
+            adjacent_s0 = (
+                target_sections[0] if target["contact_point"] == "start" else target_sections[-1]
+            )
+        adjacent_key = (adjacent_road_id, adjacent_s0, relation_id)
+        return adjacent_key if adjacent_key in lane_records else None
+
+    edge_types: dict[tuple[LaneKey, LaneKey], str] = {}
+    for key in lane_records:
+        follows_road_direction = key[2] < 0
+        predecessor_key = adjacent_lane(key, follows_road_direction)
+        if predecessor_key is not None:
+            edge_types[(predecessor_key, key)] = (
+                "same_road" if predecessor_key[0] == key[0] else "road_link"
+            )
+        successor_key = adjacent_lane(key, not follows_road_direction)
+        if successor_key is not None:
+            edge_types[(key, successor_key)] = (
+                "same_road" if key[0] == successor_key[0] else "road_link"
+            )
+
+    for junction in junctions:
+        if not isinstance(junction, dict) or not isinstance(junction.get("junction_id"), str):
+            raise ConnectivityBaselineError("junction summary contains an invalid junction")
+        junction_id = junction["junction_id"]
+        connections = junction.get("connections")
+        if not isinstance(connections, list):
+            raise ConnectivityBaselineError(f"connections are invalid for junction {junction_id}")
+        for connection in connections:
+            if not isinstance(connection, dict):
+                raise ConnectivityBaselineError(f"connection is invalid for junction {junction_id}")
+            incoming_road_id = connection.get("incoming_road_id")
+            connecting_road_id = connection.get("connecting_road_id")
+            contact_point = connection.get("contact_point")
+            lane_links = connection.get("lane_links")
+            if (
+                not isinstance(incoming_road_id, str)
+                or not isinstance(connecting_road_id, str)
+                or contact_point not in {None, "start", "end"}
+                or not isinstance(lane_links, list)
+            ):
+                raise ConnectivityBaselineError(
+                    f"connection fields are invalid for junction {junction_id}"
+                )
+            incoming_sections = road_sections.get(incoming_road_id)
+            connecting_sections = road_sections.get(connecting_road_id)
+            if not incoming_sections or not connecting_sections:
+                continue
+            incoming_successor = links_by_road[incoming_road_id].get("successor")
+            incoming_uses_last = (
+                isinstance(incoming_successor, dict)
+                and incoming_successor.get("element_type") == "junction"
+                and incoming_successor.get("element_id") == junction_id
+            )
+            incoming_s0 = incoming_sections[-1] if incoming_uses_last else incoming_sections[0]
+            connecting_s0 = (
+                connecting_sections[0] if contact_point == "start" else connecting_sections[-1]
+            )
+            for lane_link in lane_links:
+                if not isinstance(lane_link, dict):
+                    raise ConnectivityBaselineError(
+                        f"lane link is invalid for junction {junction_id}"
+                    )
+                from_lane_id = lane_link.get("from_lane_id")
+                to_lane_id = lane_link.get("to_lane_id")
+                if not isinstance(from_lane_id, int) or not isinstance(to_lane_id, int):
+                    raise ConnectivityBaselineError(
+                        f"lane link is invalid for junction {junction_id}"
+                    )
+                if from_lane_id == 0 or to_lane_id == 0:
+                    continue
+                from_key = (incoming_road_id, incoming_s0, from_lane_id)
+                to_key = (connecting_road_id, connecting_s0, to_lane_id)
+                if from_key in lane_records and to_key in lane_records:
+                    edge_types[(from_key, to_key)] = "junction"
+
+    return {
+        (
+            *from_key,
+            lane_types[from_key],
+            *to_key,
+            lane_types[to_key],
+            connection_type,
+        )
+        for (from_key, to_key), connection_type in edge_types.items()
+    }
+
+
 def connectivity_edge_key(
     edge: dict[str, Any],
-) -> tuple[str, float, int, str, float, int, str] | None:
+) -> ConnectivityEdgeKey | None:
     from_lane = edge.get("from")
     to_lane = edge.get("to")
     if not isinstance(from_lane, dict) or not isinstance(to_lane, dict):
         return None
     from_key = lane_key(from_lane)
     to_key = lane_key(to_lane)
+    from_type = from_lane.get("lane_type")
+    to_type = to_lane.get("lane_type")
     connection_type = edge.get("connection_type")
-    if from_key is None or to_key is None or not isinstance(connection_type, str):
+    if (
+        from_key is None
+        or to_key is None
+        or not isinstance(from_type, str)
+        or not isinstance(to_type, str)
+        or not isinstance(connection_type, str)
+    ):
         return None
-    return (*from_key, *to_key, connection_type)
+    return (*from_key, from_type, *to_key, to_type, connection_type)
 
 
 def classify_result(
@@ -78,8 +284,9 @@ def classify_result(
     expected_road_ids: list[str] | None,
     expected_road_lengths: dict[str, float] | None,
     expected_junction_count: int | None,
-    lane_by_key: dict[tuple[str, float, int], dict[str, Any]] | None = None,
-    driving_lane_keys: set[tuple[str, float, int]] | None = None,
+    lane_by_key: dict[LaneKey, dict[str, Any]] | None = None,
+    driving_lane_keys: set[LaneKey] | None = None,
+    expected_connectivity_edges: set[ConnectivityEdgeKey] | None = None,
 ) -> dict[str, str | None]:
     if payload.get("ok") is not True:
         error = payload.get("error") or {}
@@ -167,7 +374,9 @@ def classify_result(
                 s_end = section.get("s_end")
                 if not isinstance(s0, (int, float)) or not isinstance(s_end, (int, float)):
                     return {"status": "failed", "reason": "INVALID_LANE_SECTION_RANGE"}
-                expected_end = sections[index + 1]["s0"] if index + 1 < len(sections) else road_length
+                expected_end = (
+                    sections[index + 1]["s0"] if index + 1 < len(sections) else road_length
+                )
                 if s_end < s0 or not math.isclose(s_end, expected_end, abs_tol=1e-6):
                     return {"status": "failed", "reason": "INVALID_LANE_SECTION_RANGE"}
                 if not math.isclose(section.get("length_m", -1), s_end - s0, abs_tol=1e-6):
@@ -186,7 +395,7 @@ def classify_result(
         edges = payload.get("edges")
         if not isinstance(edges, list) or payload.get("edge_count") != len(edges):
             return {"status": "failed", "reason": "INVALID_EDGE_COUNT"}
-        edge_keys: list[tuple[str, float, int, str, float, int, str]] = []
+        edge_keys: list[ConnectivityEdgeKey] = []
         for edge in edges:
             if not isinstance(edge, dict):
                 return {"status": "failed", "reason": "INVALID_CONNECTIVITY_ENDPOINT"}
@@ -211,6 +420,10 @@ def classify_result(
             return {"status": "failed", "reason": "DUPLICATE_CONNECTIVITY_EDGE"}
         if edge_keys != sorted(edge_keys):
             return {"status": "failed", "reason": "INVALID_CONNECTIVITY_EDGE_ORDER"}
+        if expected_connectivity_edges is None:
+            return {"status": "failed", "reason": "CONNECTIVITY_BASELINE_FAILED"}
+        if set(edge_keys) != expected_connectivity_edges:
+            return {"status": "failed", "reason": "CONNECTIVITY_EDGE_MISMATCH"}
     elif tool == "find_driving_lanes":
         if lane_by_key is None or driving_lane_keys is None:
             return {"status": "failed", "reason": "BASELINE_FAILED"}
@@ -280,25 +493,40 @@ def probe_file(path: Path) -> list[dict[str, Any]]:
         tool: response.model_dump(mode="json", by_alias=True)
         for tool, response in responses.items()
     }
-    lane_summary_classification = classify_result(
-        "get_lane_summary",
-        payloads["get_lane_summary"],
-        expected_road_ids=expected_road_ids,
-        expected_road_lengths=expected_road_lengths,
-        expected_junction_count=expected_junction_count,
-    )
+    baseline_tools = ("get_road_links", "get_junction_summary", "get_lane_summary")
+    baseline_classifications = {
+        tool: classify_result(
+            tool,
+            payloads[tool],
+            expected_road_ids=expected_road_ids,
+            expected_road_lengths=expected_road_lengths,
+            expected_junction_count=expected_junction_count,
+        )
+        for tool in baseline_tools
+    }
+    lane_summary_classification = baseline_classifications["get_lane_summary"]
     if lane_summary_classification["status"] == "supported":
         lane_by_key, driving_lane_keys = build_lane_baselines(payloads["get_lane_summary"])
     else:
         lane_by_key = None
         driving_lane_keys = None
+    expected_connectivity_edges = None
+    if all(baseline_classifications[tool]["status"] == "supported" for tool in baseline_tools):
+        try:
+            expected_connectivity_edges = derive_expected_connectivity_edges(
+                payloads["get_lane_summary"],
+                payloads["get_road_links"],
+                payloads["get_junction_summary"],
+            )
+        except ConnectivityBaselineError:
+            pass
 
     results = []
     for tool in PHASE_B_TOOLS:
         payload = payloads[tool]
         classification = (
-            lane_summary_classification
-            if tool == "get_lane_summary"
+            baseline_classifications[tool]
+            if tool in baseline_classifications
             else classify_result(
                 tool,
                 payload,
@@ -307,6 +535,7 @@ def probe_file(path: Path) -> list[dict[str, Any]]:
                 expected_junction_count=expected_junction_count,
                 lane_by_key=lane_by_key,
                 driving_lane_keys=driving_lane_keys,
+                expected_connectivity_edges=expected_connectivity_edges,
             )
         )
         results.append(
