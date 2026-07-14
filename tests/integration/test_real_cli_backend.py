@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from opendrive_mcp.tools.get_junction_summary import get_junction_summary
+from opendrive_mcp.tools.get_lane_connectivity import get_lane_connectivity
 from opendrive_mcp.tools.get_lane_summary import get_lane_summary
 from opendrive_mcp.tools.get_road_links import get_road_links
 from opendrive_mcp.tools.list_lanes import list_lanes
@@ -13,11 +14,14 @@ from opendrive_mcp.tools.get_road_geometry_summary import get_road_geometry_summ
 from opendrive_mcp.tools.summarize_map import summarize_map
 from opendrive_mcp.tools.get_xyz import get_xyz
 from opendrive_mcp.tools.validate_basic import validate_basic
+from opendrive_mcp.tools.find_driving_lanes import find_driving_lanes
 
 
 REAL_FIXTURE = Path("third_party/libOpenDRIVE/tests/test.xodr")
 TOPOLOGY_FIXTURE = Path("tests/fixtures/topology.xodr")
 NO_JUNCTION_FIXTURE = Path("tests/fixtures/no_junction.xodr")
+LANE_CONNECTIVITY_FIXTURE = Path("tests/fixtures/lane_connectivity.xodr")
+NO_DRIVING_LANES_FIXTURE = Path("tests/fixtures/no_driving_lanes.xodr")
 
 
 def test_default_backend_summarizes_real_libopendrive_fixture(tmp_path, monkeypatch):
@@ -69,6 +73,8 @@ def test_default_backend_reports_unknown_real_road(tmp_path, monkeypatch):
         "odr-road-links",
         "odr-junction-summary",
         "odr-lane-summary",
+        "odr-lane-connectivity",
+        "odr-find-driving-lanes",
     ],
 )
 def test_real_cli_executables_exist(tool_name):
@@ -267,6 +273,139 @@ def test_default_backend_get_lane_summary_unknown_road(tmp_path, monkeypatch):
         str(REAL_FIXTURE),
         road_id="missing-road",
         run_id="real-lane-summary-missing",
+        runs_dir=tmp_path,
+    )
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+
+
+def _connectivity_key(edge):
+    return (
+        edge.from_lane.road_id,
+        edge.from_lane.lane_section_s0,
+        edge.from_lane.lane_id,
+        edge.to_lane.road_id,
+        edge.to_lane.lane_section_s0,
+        edge.to_lane.lane_id,
+    )
+
+
+def test_default_backend_gets_typed_lane_connectivity(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = get_lane_connectivity(
+        str(LANE_CONNECTIVITY_FIXTURE), run_id="real-lane-connectivity", runs_dir=tmp_path
+    )
+
+    assert response.ok is True, response.error
+    edge_keys = {
+        (*_connectivity_key(edge), edge.connection_type) for edge in response.edges
+    }
+    assert ("0", 0.0, -1, "0", 10.0, -1, "same_road") in edge_keys
+    assert ("0", 10.0, -1, "1", 0.0, -1, "road_link") in edge_keys
+    assert ("2", 0.0, -1, "3", 0.0, -1, "junction") in edge_keys
+    assert ("0", 10.0, 1, "0", 0.0, 1, "same_road") in edge_keys
+
+    shoulder = next(
+        edge
+        for edge in response.edges
+        if _connectivity_key(edge) == ("0", 0.0, -2, "0", 10.0, -2)
+    )
+    assert shoulder.connection_type == "same_road"
+    assert shoulder.from_lane.lane_type == "shoulder"
+    assert shoulder.to_lane.lane_type == "shoulder"
+    assert response.edge_count == len(response.edges)
+
+
+def test_default_backend_sorts_and_filters_lane_connectivity(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = get_lane_connectivity(
+        str(LANE_CONNECTIVITY_FIXTURE),
+        road_id="0",
+        run_id="real-lane-connectivity-filtered",
+        runs_dir=tmp_path,
+    )
+
+    assert response.ok is True, response.error
+    keys = [_connectivity_key(edge) for edge in response.edges]
+    assert keys == sorted(keys)
+    assert all(edge.from_lane.road_id == "0" or edge.to_lane.road_id == "0" for edge in response.edges)
+    assert ("0", 10.0, -1, "1", 0.0, -1) in keys
+    assert all("2" not in (edge.from_lane.road_id, edge.to_lane.road_id) for edge in response.edges)
+
+
+def test_default_backend_lane_connectivity_rejects_unknown_road(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = get_lane_connectivity(
+        str(LANE_CONNECTIVITY_FIXTURE),
+        road_id="missing-road",
+        run_id="real-lane-connectivity-missing",
+        runs_dir=tmp_path,
+    )
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+
+
+def test_default_backend_finds_section_aware_driving_lanes(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = find_driving_lanes(
+        str(LANE_CONNECTIVITY_FIXTURE), run_id="real-driving-lanes", runs_dir=tmp_path
+    )
+
+    assert response.ok is True, response.error
+    keys = [(lane.road_id, lane.lane_section_s0, lane.lane_id) for lane in response.lanes]
+    assert keys == sorted(keys)
+    assert ("0", 0.0, -1) in keys
+    assert ("0", 10.0, -1) in keys
+    assert len([lane for lane in response.lanes if lane.road_id == "0" and lane.lane_id == -1]) == 2
+    assert all(lane.lane_type == "driving" for lane in response.lanes)
+    assert all(lane.side == ("left" if lane.lane_id > 0 else "right") for lane in response.lanes)
+
+    first_section_lane = next(
+        lane
+        for lane in response.lanes
+        if (lane.road_id, lane.lane_section_s0, lane.lane_id) == ("0", 0.0, -1)
+    )
+    second_section_lane = next(
+        lane
+        for lane in response.lanes
+        if (lane.road_id, lane.lane_section_s0, lane.lane_id) == ("0", 10.0, -1)
+    )
+    assert first_section_lane.lane_section_s_end == 10.0
+    assert first_section_lane.length_m == 10.0
+    assert second_section_lane.lane_section_s_end == 20.0
+    assert second_section_lane.length_m == 10.0
+    assert first_section_lane.junction_id is None
+    assert next(lane for lane in response.lanes if lane.road_id == "3").junction_id == "10"
+    assert response.lane_count == len(response.lanes)
+
+
+def test_default_backend_finds_no_driving_lanes_as_empty_success(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = find_driving_lanes(
+        str(NO_DRIVING_LANES_FIXTURE), run_id="real-no-driving-lanes", runs_dir=tmp_path
+    )
+
+    assert response.ok is True, response.error
+    assert response.lane_count == 0
+    assert response.lanes == []
+
+
+def test_default_backend_find_driving_lanes_rejects_unknown_road(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = find_driving_lanes(
+        str(LANE_CONNECTIVITY_FIXTURE),
+        road_id="missing-road",
+        run_id="real-driving-lanes-missing",
         runs_dir=tmp_path,
     )
 

@@ -95,6 +95,33 @@ def test_phase_b_backend_methods_pass_only_present_filters(monkeypatch):
     ]
 
 
+def test_lane_query_backend_methods_use_exact_commands_and_optional_filters(monkeypatch):
+    backend = CliBackend()
+    calls = []
+
+    def fake_run_json(executable_name, args):
+        calls.append((executable_name, args))
+        return {
+            "ok": True,
+            "warnings": [],
+            "backend": backend.backend_info.model_dump(mode="json"),
+        }
+
+    monkeypatch.setattr(backend, "_run_json", fake_run_json)
+
+    connectivity = backend.get_lane_connectivity("map.xodr", "17")
+    driving_lanes = backend.find_driving_lanes("map.xodr")
+
+    assert calls == [
+        ("odr-lane-connectivity", ["map.xodr", "17"]),
+        ("odr-find-driving-lanes", ["map.xodr"]),
+    ]
+    assert connectivity.file_path == "map.xodr"
+    assert connectivity.road_id == "17"
+    assert driving_lanes.file_path == "map.xodr"
+    assert driving_lanes.road_id is None
+
+
 def test_phase_b_backend_does_not_treat_empty_filter_as_omitted(monkeypatch):
     backend = CliBackend()
     calls = []

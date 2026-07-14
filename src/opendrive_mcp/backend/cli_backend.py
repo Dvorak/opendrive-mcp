@@ -8,7 +8,9 @@ from typing import Any
 
 from opendrive_mcp.backend.models import (
     BackendInfo,
+    FindDrivingLanesResponse,
     JunctionSummaryResponse,
+    LaneConnectivityResponse,
     LaneSummaryResponse,
     ListLanesResponse,
     ListRoadsResponse,
@@ -78,6 +80,28 @@ class CliBackend:
         payload.setdefault("file_path", file_path)
         payload.setdefault("road_id", road_id)
         return LaneSummaryResponse.model_validate(payload)
+
+    def get_lane_connectivity(
+        self, file_path: str, road_id: str | None = None
+    ) -> LaneConnectivityResponse:
+        args = [file_path]
+        if road_id is not None:
+            args.append(road_id)
+        payload = self._run_json("odr-lane-connectivity", args)
+        payload.setdefault("file_path", file_path)
+        payload.setdefault("road_id", road_id)
+        return LaneConnectivityResponse.model_validate(payload)
+
+    def find_driving_lanes(
+        self, file_path: str, road_id: str | None = None
+    ) -> FindDrivingLanesResponse:
+        args = [file_path]
+        if road_id is not None:
+            args.append(road_id)
+        payload = self._run_json("odr-find-driving-lanes", args)
+        payload.setdefault("file_path", file_path)
+        payload.setdefault("road_id", road_id)
+        return FindDrivingLanesResponse.model_validate(payload)
 
     def list_lanes(self, file_path: str, road_id: str) -> ListLanesResponse:
         payload = self._run_json("odr-list-lanes", [file_path, road_id])
