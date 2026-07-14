@@ -42,6 +42,10 @@ Current Tier 1 tools:
 - `get_xyz`
 - `validate_basic`
 
+Current Tier 2 road fact tools:
+
+- `get_road_geometry_summary`
+
 Deferred tools, as currently classified by the admission policy:
 
 - `sample_lane_centerline`, pending lane center offset verification
@@ -124,6 +128,94 @@ Input:
 }
 ```
 
+Real libOpenDRIVE output shape:
+
+```json
+{
+  "ok": true,
+  "road_id": "17",
+  "lanes": [
+    {
+      "lane_id": -1,
+      "type": "driving",
+      "side": "right"
+    },
+    {
+      "lane_id": 1,
+      "type": "driving",
+      "side": "left"
+    }
+  ],
+  "warnings": [],
+  "error": null,
+  "backend": {
+    "name": "libOpenDRIVE",
+    "mode": "cli",
+    "source": "pageldev/libOpenDRIVE",
+    "commit": "unknown"
+  }
+}
+```
+
+## get_road_geometry_summary
+
+Input for all roads:
+
+```json
+{
+  "file_path": "examples/maps/example.xodr"
+}
+```
+
+Input for one road:
+
+```json
+{
+  "file_path": "examples/maps/example.xodr",
+  "road_id": "17"
+}
+```
+
+Real libOpenDRIVE output shape:
+
+```json
+{
+  "ok": true,
+  "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+  "road_id": "17",
+  "roads": [
+    {
+      "road_id": "17",
+      "name": "Road 17",
+      "length_m": 72.491,
+      "junction_id": "-1",
+      "geometry_count": 2,
+      "geometries": [
+        {
+          "type": "line",
+          "s0": 0.0,
+          "length_m": 20.0,
+          "x0": -19.0,
+          "y0": 62.0,
+          "hdg_rad": 0.74,
+          "curvature": null,
+          "curv_start": null,
+          "curv_end": null
+        }
+      ]
+    }
+  ],
+  "warnings": [],
+  "error": null,
+  "backend": {
+    "name": "libOpenDRIVE",
+    "mode": "cli",
+    "source": "pageldev/libOpenDRIVE",
+    "commit": "unknown"
+  }
+}
+```
+
 ## get_xyz
 
 Input:
@@ -185,35 +277,6 @@ Real libOpenDRIVE output shape:
     {
       "name": "roads_present",
       "passed": true
-    }
-  ],
-  "warnings": [],
-  "error": null,
-  "backend": {
-    "name": "libOpenDRIVE",
-    "mode": "cli",
-    "source": "pageldev/libOpenDRIVE",
-    "commit": "unknown"
-  }
-}
-```
-
-Real libOpenDRIVE output shape:
-
-```json
-{
-  "ok": true,
-  "road_id": "17",
-  "lanes": [
-    {
-      "lane_id": -1,
-      "type": "driving",
-      "side": "right"
-    },
-    {
-      "lane_id": 1,
-      "type": "driving",
-      "side": "left"
     }
   ],
   "warnings": [],

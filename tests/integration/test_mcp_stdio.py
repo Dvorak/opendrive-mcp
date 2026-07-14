@@ -40,7 +40,14 @@ def test_mcp_stdio_lists_and_calls_tools():
 
         tools = _request(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = {tool["name"] for tool in tools["result"]["tools"]}
-        assert {"summarize_map", "list_roads", "list_lanes", "get_xyz", "validate_basic"} <= names
+        assert {
+            "summarize_map",
+            "list_roads",
+            "list_lanes",
+            "get_xyz",
+            "validate_basic",
+            "get_road_geometry_summary",
+        } <= names
 
         called = _request(
             process,
@@ -82,6 +89,26 @@ def test_mcp_stdio_lists_and_calls_tools():
         assert xyz_result["ok"] is True
         assert xyz_result["backend"]["name"] == "libOpenDRIVE"
         assert isinstance(xyz_result["x"], float)
+
+        geometry_called = _request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_road_geometry_summary",
+                    "arguments": {
+                        "file_path": "third_party/libOpenDRIVE/tests/test.xodr",
+                        "road_id": "17",
+                    },
+                },
+            },
+        )
+        geometry_result = json.loads(geometry_called["result"]["content"][0]["text"])
+        assert geometry_result["ok"] is True
+        assert geometry_result["roads"][0]["road_id"] == "17"
+        assert geometry_result["roads"][0]["geometry_count"] > 0
     finally:
         process.terminate()
         process.wait(timeout=5)

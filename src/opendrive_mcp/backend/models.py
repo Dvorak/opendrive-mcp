@@ -31,6 +31,27 @@ class RoadInfo(BaseModel):
     junction_id: str = "-1"
 
 
+class RoadGeometrySegment(BaseModel):
+    type: str
+    s0: float
+    length_m: float
+    x0: float
+    y0: float
+    hdg_rad: float
+    curvature: float | None = None
+    curv_start: float | None = None
+    curv_end: float | None = None
+
+
+class RoadGeometrySummary(BaseModel):
+    road_id: str
+    name: str = ""
+    length_m: float
+    junction_id: str = "-1"
+    geometry_count: int = 0
+    geometries: list[RoadGeometrySegment] = Field(default_factory=list)
+
+
 class LaneInfo(BaseModel):
     lane_id: int
     type: str
@@ -47,6 +68,12 @@ class MapSummary(ToolResponseBase):
 
 class ListRoadsResponse(ToolResponseBase):
     roads: list[RoadInfo] = Field(default_factory=list)
+
+
+class RoadGeometrySummaryResponse(ToolResponseBase):
+    file_path: str | None = None
+    road_id: str | None = None
+    roads: list[RoadGeometrySummary] = Field(default_factory=list)
 
 
 class ListLanesResponse(ToolResponseBase):

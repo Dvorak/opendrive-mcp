@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from opendrive_mcp.backend import get_backend
+from opendrive_mcp.tools.get_road_geometry_summary import get_road_geometry_summary
 from opendrive_mcp.tools.list_lanes import list_lanes
 from opendrive_mcp.tools.list_roads import list_roads
 from opendrive_mcp.tools.summarize_map import summarize_map
@@ -70,6 +71,25 @@ def test_list_lanes_with_valid_road_id(monkeypatch, tmp_path):
 def test_list_lanes_with_invalid_road_id(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
     response = list_lanes(file_path=str(FIXTURE), road_id="17", run_id="test-bad-road", runs_dir=tmp_path)
+
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error.code == "ROAD_NOT_FOUND"
+
+
+def test_get_road_geometry_summary_with_valid_road_id(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+    response = get_road_geometry_summary(file_path=str(FIXTURE), road_id="1", run_id="test-geometry", runs_dir=tmp_path)
+
+    assert response.ok is True
+    assert response.roads[0].road_id == "1"
+    assert response.roads[0].geometry_count == 1
+    assert response.roads[0].geometries[0].type == "line"
+
+
+def test_get_road_geometry_summary_with_invalid_road_id(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENDRIVE_MCP_BACKEND", "mock")
+    response = get_road_geometry_summary(file_path=str(FIXTURE), road_id="17", run_id="test-bad-geometry", runs_dir=tmp_path)
 
     assert response.ok is False
     assert response.error is not None

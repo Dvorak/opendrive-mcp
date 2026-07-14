@@ -12,6 +12,7 @@ from opendrive_mcp.backend.models import (
     ListRoadsResponse,
     GetXyzResponse,
     MapSummary,
+    RoadGeometrySummaryResponse,
     ToolError,
     ValidateBasicResponse,
 )
@@ -36,6 +37,15 @@ class CliBackend:
 
     def list_roads(self, file_path: str) -> ListRoadsResponse:
         return ListRoadsResponse.model_validate(self._run_json("odr-list-roads", [file_path]))
+
+    def get_road_geometry_summary(self, file_path: str, road_id: str | None = None) -> RoadGeometrySummaryResponse:
+        args = [file_path]
+        if road_id:
+            args.append(road_id)
+        payload = self._run_json("odr-road-geometry-summary", args)
+        payload.setdefault("file_path", file_path)
+        payload.setdefault("road_id", road_id)
+        return RoadGeometrySummaryResponse.model_validate(payload)
 
     def list_lanes(self, file_path: str, road_id: str) -> ListLanesResponse:
         payload = self._run_json("odr-list-lanes", [file_path, road_id])

@@ -6,7 +6,14 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from opendrive_mcp.tools import get_xyz, list_lanes, list_roads, summarize_map, validate_basic
+from opendrive_mcp.tools import (
+    get_road_geometry_summary,
+    get_xyz,
+    list_lanes,
+    list_roads,
+    summarize_map,
+    validate_basic,
+)
 
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -26,6 +33,19 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {"file_path": {"type": "string"}},
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_road_geometry_summary",
+        "description": "Summarize reference-line geometry segments for one road or all roads in an OpenDRIVE file.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "road_id": {"type": "string"},
+            },
             "required": ["file_path"],
             "additionalProperties": False,
         },
@@ -96,6 +116,7 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     dispatch: dict[str, Callable[..., Any]] = {
         "summarize_map": summarize_map,
         "list_roads": list_roads,
+        "get_road_geometry_summary": get_road_geometry_summary,
         "list_lanes": list_lanes,
         "get_xyz": get_xyz,
         "validate_basic": validate_basic,

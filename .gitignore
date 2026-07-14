@@ -10,3 +10,4 @@ runs/*/
 local/
 .DS_Store
 *.pyc
+example_road/

@@ -9,6 +9,9 @@ from opendrive_mcp.backend.models import (
     ListLanesResponse,
     ListRoadsResponse,
     MapSummary,
+    RoadGeometrySegment,
+    RoadGeometrySummary,
+    RoadGeometrySummaryResponse,
     RoadInfo,
     ToolError,
     ValidateBasicResponse,
@@ -49,6 +52,47 @@ class MockBackend:
         return ListRoadsResponse(
             ok=True,
             roads=[RoadInfo(road_id="1", name="", length_m=100.0, junction_id="-1")],
+            warnings=[],
+            backend=self.backend_info,
+        )
+
+    def get_road_geometry_summary(self, file_path: str, road_id: str | None = None) -> RoadGeometrySummaryResponse:
+        missing = self._missing_file_response(file_path)
+        if missing is not None:
+            return RoadGeometrySummaryResponse(file_path=file_path, road_id=road_id, roads=[], **missing)
+        if road_id not in {None, "", "1"}:
+            return RoadGeometrySummaryResponse(
+                ok=False,
+                file_path=file_path,
+                road_id=road_id,
+                roads=[],
+                warnings=[],
+                error=ToolError(code="ROAD_NOT_FOUND", message=f"Road id {road_id} was not found."),
+                backend=self.backend_info,
+            )
+        return RoadGeometrySummaryResponse(
+            ok=True,
+            file_path=file_path,
+            road_id=road_id,
+            roads=[
+                RoadGeometrySummary(
+                    road_id="1",
+                    name="",
+                    length_m=100.0,
+                    junction_id="-1",
+                    geometry_count=1,
+                    geometries=[
+                        RoadGeometrySegment(
+                            type="line",
+                            s0=0.0,
+                            length_m=100.0,
+                            x0=0.0,
+                            y0=0.0,
+                            hdg_rad=0.0,
+                        )
+                    ],
+                )
+            ],
             warnings=[],
             backend=self.backend_info,
         )
