@@ -319,6 +319,23 @@ def test_default_backend_gets_typed_lane_connectivity(tmp_path, monkeypatch):
     assert response.edge_count == len(response.edges)
 
 
+def test_default_backend_uses_exact_junction_lane_section_boundaries(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = get_lane_connectivity(
+        str(LANE_CONNECTIVITY_FIXTURE),
+        run_id="real-lane-connectivity-junction-boundaries",
+        runs_dir=tmp_path,
+    )
+
+    assert response.ok is True, response.error
+    junction_keys = {
+        _connectivity_key(edge) for edge in response.edges if edge.connection_type == "junction"
+    }
+    assert ("4", 12.0, -1, "5", 14.0, -1) in junction_keys
+    assert ("6", 0.0, -1, "7", 0.0, -1) in junction_keys
+
+
 def test_default_backend_sorts_and_filters_lane_connectivity(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
 
@@ -335,6 +352,24 @@ def test_default_backend_sorts_and_filters_lane_connectivity(tmp_path, monkeypat
     assert all(edge.from_lane.road_id == "0" or edge.to_lane.road_id == "0" for edge in response.edges)
     assert ("0", 10.0, -1, "1", 0.0, -1) in keys
     assert all("2" not in (edge.from_lane.road_id, edge.to_lane.road_id) for edge in response.edges)
+
+
+def test_default_backend_filter_includes_road_only_at_to_endpoint(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENDRIVE_MCP_BACKEND", raising=False)
+
+    response = get_lane_connectivity(
+        str(LANE_CONNECTIVITY_FIXTURE),
+        road_id="1",
+        run_id="real-lane-connectivity-to-endpoint-filter",
+        runs_dir=tmp_path,
+    )
+
+    assert response.ok is True, response.error
+    assert [_connectivity_key(edge) for edge in response.edges] == [
+        ("0", 10.0, -1, "1", 0.0, -1)
+    ]
+    assert response.edges[0].from_lane.road_id != "1"
+    assert response.edges[0].to_lane.road_id == "1"
 
 
 def test_default_backend_lane_connectivity_rejects_unknown_road(tmp_path, monkeypatch):

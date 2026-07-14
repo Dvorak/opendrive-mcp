@@ -123,8 +123,154 @@
       </laneSection>
     </lanes>
   </road>
+  <road name="Successor Boundary Incoming" length="24" id="4" junction="-1">
+    <link>
+      <successor elementType="junction" elementId="11"/>
+    </link>
+    <planView>
+      <geometry s="0" x="0" y="20" hdg="0" length="24">
+        <line/>
+      </geometry>
+    </planView>
+    <lanes>
+      <laneSection s="0">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><successor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+      <laneSection s="12">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><predecessor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+    </lanes>
+  </road>
+  <road name="End Boundary Connector" length="28" id="5" junction="11">
+    <link>
+      <successor elementType="junction" elementId="11"/>
+    </link>
+    <planView>
+      <geometry s="0" x="24" y="20" hdg="0" length="28">
+        <line/>
+      </geometry>
+    </planView>
+    <lanes>
+      <laneSection s="0">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><successor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+      <laneSection s="14">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><predecessor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+    </lanes>
+  </road>
+  <road name="Predecessor Boundary Incoming" length="32" id="6" junction="-1">
+    <link>
+      <predecessor elementType="junction" elementId="12"/>
+    </link>
+    <planView>
+      <geometry s="0" x="0" y="30" hdg="0" length="32">
+        <line/>
+      </geometry>
+    </planView>
+    <lanes>
+      <laneSection s="0">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><successor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+      <laneSection s="16">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><predecessor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+    </lanes>
+  </road>
+  <road name="Start Boundary Connector" length="36" id="7" junction="12">
+    <link>
+      <predecessor elementType="junction" elementId="12"/>
+    </link>
+    <planView>
+      <geometry s="0" x="32" y="30" hdg="0" length="36">
+        <line/>
+      </geometry>
+    </planView>
+    <lanes>
+      <laneSection s="0">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><successor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+      <laneSection s="18">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <link><predecessor id="-1"/></link>
+            <width sOffset="0" a="3.5" b="0" c="0" d="0"/>
+          </lane>
+        </right>
+      </laneSection>
+    </lanes>
+  </road>
   <junction id="10" name="Lane Link Junction">
     <connection id="0" incomingRoad="2" connectingRoad="3" contactPoint="start">
+      <laneLink from="-1" to="-1"/>
+    </connection>
+  </junction>
+  <junction id="11" name="Last Section Junction">
+    <connection id="0" incomingRoad="4" connectingRoad="5" contactPoint="end">
+      <laneLink from="-1" to="-1"/>
+    </connection>
+  </junction>
+  <junction id="12" name="First Section Junction">
+    <connection id="0" incomingRoad="6" connectingRoad="7" contactPoint="start">
       <laneLink from="-1" to="-1"/>
     </connection>
   </junction>
