@@ -52,12 +52,32 @@ Tier 2 tools use libOpenDRIVE data but require project-level semantic decisions 
 stable enough to expose. These tools often combine geometry, lanes, offsets, sampling intervals, or
 topology details where an incorrect interpretation would look plausible but mislead an agent.
 
+Current verified Tier 2 tools:
+
+- `get_road_geometry_summary`
+- `get_road_links`
+- `get_junction_summary`
+- `get_lane_summary`
+- `get_lane_connectivity`
+- `find_driving_lanes`
+
+`get_lane_connectivity` exposes resolved directed edges using the public `from` and `to` aliases;
+`get_lane_summary` retains raw declared lane predecessor/successor IDs. `find_driving_lanes`
+preserves lane-section identity rather than collapsing repeated lane IDs. These tools are implemented
+only because their real libOpenDRIVE tests and the current six-file deterministic corpus probe passed
+all 30 of 30 Phase B tool/file rows. This evidence does not establish full OpenDRIVE compatibility or
+scenario suitability.
+
 Deferred Tier 2 tool:
 
 - `sample_lane_centerline`, pending lane center offset verification against fixtures.
 
 A Tier 2 tool can move to implementation only after the semantics are specified, tested against real
 fixtures, and documented in `docs/mcp_tools.md`.
+
+Here, **deferred** means eligible for a later `opendrive-mcp-server` phase after separate semantic
+admission. It does not assign the capability to ScenarioCraft. Scenario-specific placement,
+actor-role, trigger, and scenario-family decisions remain outside this MCP server.
 
 ## Tier 3: Agent Need Driven And Derived
 

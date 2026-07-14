@@ -25,10 +25,16 @@
 - Public commit style guidance based on Conventional Commits.
 - Phase B road fact tools: `get_road_geometry_summary`, `get_road_links`,
   `get_junction_summary`, and `get_lane_summary`.
+- Phase B lane query tools: `get_lane_connectivity` for resolved directed lane edges and
+  `find_driving_lanes` for section-aware `driving` lane records.
 - Full-corpus deterministic Phase B probing and per-tool local LLM acceptance reports.
 
 ### Changed
 
+- Documented the shared lane identity `(road_id, lane_section_s0, lane_id)`, the distinction
+  between raw lane-summary IDs and resolved connectivity edges, and public `from`/`to` aliases.
+- Classified the completed lane queries as verified Tier 2 capabilities after real-backend tests and
+  30/30 deterministic Phase B corpus rows across six files.
 - Documented `pageldev/libOpenDRIVE` under `third_party/libOpenDRIVE` as the required default
   backend prerequisite for development and acceptance testing.
 - Clarified that mock backend behavior must not be treated as default MCP validation.

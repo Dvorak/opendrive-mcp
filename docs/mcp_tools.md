@@ -52,6 +52,8 @@ Current Tier 2 road fact tools:
 - `get_road_links`
 - `get_junction_summary`
 - `get_lane_summary`
+- `get_lane_connectivity`
+- `find_driving_lanes`
 
 Deferred tools, as currently classified by the admission policy:
 
@@ -427,6 +429,182 @@ section and includes the center lane.
 
 Lane IDs are scoped to their containing section and are not collapsed across sections. An unknown
 `road_id` returns `ROAD_NOT_FOUND`.
+
+## get_lane_connectivity
+
+Returns resolved, directed lane-to-lane edges from the backend routing graph. An endpoint uses the
+shared lane identity `(road_id, lane_section_s0, lane_id)`; `lane_type` describes the resolved lane
+at that identity. Lane IDs alone are not map-wide identifiers because a road can reuse an ID in
+multiple lane sections.
+
+Input for all roads:
+
+```json
+{
+  "file_path": "examples/maps/example.xodr"
+}
+```
+
+Input for a road filter:
+
+```json
+{
+  "file_path": "examples/maps/example.xodr",
+  "road_id": "17"
+}
+```
+
+`road_id` is optional. Omit it to inspect all edges; do not send `"road_id": ""`. With a road
+filter, the result includes every edge whose `from` or `to` endpoint belongs to that road, including
+an edge that crosses from another road into the selected road.
+
+```json
+{
+  "ok": true,
+  "file_path": "examples/maps/example.xodr",
+  "road_id": "17",
+  "edge_count": 2,
+  "edges": [
+    {
+      "from": {
+        "road_id": "17",
+        "lane_section_s0": 0.0,
+        "lane_id": -1,
+        "lane_type": "driving"
+      },
+      "to": {
+        "road_id": "17",
+        "lane_section_s0": 25.0,
+        "lane_id": -1,
+        "lane_type": "driving"
+      },
+      "connection_type": "same_road"
+    },
+    {
+      "from": {
+        "road_id": "17",
+        "lane_section_s0": 25.0,
+        "lane_id": -1,
+        "lane_type": "driving"
+      },
+      "to": {
+        "road_id": "18",
+        "lane_section_s0": 0.0,
+        "lane_id": -1,
+        "lane_type": "driving"
+      },
+      "connection_type": "road_link"
+    }
+  ],
+  "warnings": [],
+  "error": null,
+  "backend": {
+    "name": "libOpenDRIVE",
+    "mode": "cli",
+    "source": "pageldev/libOpenDRIVE",
+    "commit": "unknown"
+  }
+}
+```
+
+The public response keys are exactly `from` and `to`; they are not `from_lane` and `to_lane`.
+`connection_type` is one of `same_road`, `road_link`, or `junction`. The ordered endpoints describe
+the direction of travel represented by the backend graph. For example, ask: "Which lane transitions
+lead into road 17?" or "Show the lane connections through this junction."
+
+An otherwise valid map or selected road can have no resolved edges. That is a successful response
+with `"edge_count": 0` and `"edges": []`, not an error. A missing file returns `FILE_NOT_FOUND`, an
+unknown non-empty `road_id` returns `ROAD_NOT_FOUND`, and an unreadable or invalid map returns
+`PARSE_FAILED`. If the backend cannot resolve a routing-graph endpoint, it returns
+`BACKEND_EXECUTION_FAILED`. As with every MCP tool, missing required inputs, empty strings, unknown
+arguments, and wrong input types are rejected by MCP schema validation with JSON-RPC `-32602` before
+the tool runs.
+
+This is a resolved topology query, not a route planner, legality evaluator, lane-width query, or
+scenario-placement decision. It includes every linked lane type exposed by the routing graph, not
+only `driving` lanes. Use `get_lane_summary` to inspect the raw declared
+`predecessor_lane_id` and `successor_lane_id` values; those raw IDs are not themselves resolved
+directed edges.
+
+## find_driving_lanes
+
+Returns only lanes whose OpenDRIVE lane type is `driving`. Each result preserves its lane-section
+boundaries, so repeated lane IDs in different sections remain separate records. Its shared lane
+identity is `(road_id, lane_section_s0, lane_id)`.
+
+Input for all roads:
+
+```json
+{
+  "file_path": "examples/maps/example.xodr"
+}
+```
+
+Input for one road:
+
+```json
+{
+  "file_path": "examples/maps/example.xodr",
+  "road_id": "17"
+}
+```
+
+`road_id` is optional. Omit it for every road in the file; do not use an empty string as an
+all-roads filter.
+
+```json
+{
+  "ok": true,
+  "file_path": "examples/maps/example.xodr",
+  "road_id": "17",
+  "lane_count": 2,
+  "lanes": [
+    {
+      "road_id": "17",
+      "road_name": "Main Street",
+      "junction_id": null,
+      "lane_section_s0": 0.0,
+      "lane_section_s_end": 25.0,
+      "lane_id": -1,
+      "lane_type": "driving",
+      "side": "right",
+      "length_m": 25.0
+    },
+    {
+      "road_id": "17",
+      "road_name": "Main Street",
+      "junction_id": null,
+      "lane_section_s0": 25.0,
+      "lane_section_s_end": 50.0,
+      "lane_id": -1,
+      "lane_type": "driving",
+      "side": "right",
+      "length_m": 25.0
+    }
+  ],
+  "warnings": [],
+  "error": null,
+  "backend": {
+    "name": "libOpenDRIVE",
+    "mode": "cli",
+    "source": "pageldev/libOpenDRIVE",
+    "commit": "unknown"
+  }
+}
+```
+
+For example, ask: "List the driving lanes on road 17" or "Which driving lanes does this map
+contain?" A valid map or selected road with no driving lanes returns `"lane_count": 0` and
+`"lanes": []` with `ok: true`. It does not mean the map failed to load.
+
+A missing file returns `FILE_NOT_FOUND`, an unknown non-empty `road_id` returns `ROAD_NOT_FOUND`,
+and an unreadable or invalid map returns `PARSE_FAILED`. MCP schema validation rejects missing
+required inputs, empty strings, unknown arguments, and wrong input types with JSON-RPC `-32602`
+before the tool runs.
+
+This tool does not merge adjacent lane sections, infer a centerline or width, resolve connectivity,
+or determine whether a lane is suitable for a route, actor, or scenario. Use
+`get_lane_connectivity` when directed resolved transitions are required.
 
 ## get_xyz
 

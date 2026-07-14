@@ -73,6 +73,8 @@ The build creates:
 - `build/cpp/opendrive_tools/odr-road-links`
 - `build/cpp/opendrive_tools/odr-junction-summary`
 - `build/cpp/opendrive_tools/odr-lane-summary`
+- `build/cpp/opendrive_tools/odr-lane-connectivity`
+- `build/cpp/opendrive_tools/odr-find-driving-lanes`
 
 ## Run The MCP Server
 
@@ -96,17 +98,27 @@ Example MCP client configuration:
 
 ## Available Tools
 
+Current Tier 1 tools are direct stable backend wrappers. Current Tier 2 tools combine verified
+OpenDRIVE facts into stable road-network summaries; they are implemented only after real
+libOpenDRIVE tests and full-corpus deterministic acceptance.
+
 - `summarize_map`: summarize road count, junction count, and total road length.
 - `list_roads`: list road IDs, names, lengths, and junction IDs.
 - `list_lanes`: list lanes for one road.
 - `get_road_geometry_summary`: inspect reference-line geometry for one road or all roads.
 - `get_road_links`: inspect road predecessor, successor, and neighbor declarations.
 - `get_junction_summary`: inspect junction connections, lane links, priorities, and controllers.
-- `get_lane_summary`: inspect lanes without collapsing lane sections.
+- `get_lane_summary`: inspect raw lane facts without collapsing lane sections.
+- `get_lane_connectivity`: inspect resolved directed lane edges across lane sections, road links,
+  and junctions.
+- `find_driving_lanes`: find `driving` lanes while retaining each lane section.
 - `get_xyz`: convert `road_id`, `s`, `t`, `h` to world `x`, `y`, `z`.
 - `validate_basic`: run basic parse and road/lane sanity checks.
 
-See `docs/mcp_tools.md` for schemas and example responses.
+Lane identity is the tuple `road_id`, `lane_section_s0`, and `lane_id`; lane IDs alone are not
+map-wide identifiers. `get_lane_summary` reports raw declared predecessor/successor lane IDs,
+whereas `get_lane_connectivity` resolves those declarations into directed endpoint pairs. See
+`docs/mcp_tools.md` for schemas, aliases, response examples, and scope limits.
 
 ## Command-Line Examples
 
