@@ -6,7 +6,9 @@ import math
 from pathlib import Path
 from typing import Any
 
+from opendrive_mcp.tools.find_driving_lanes import find_driving_lanes
 from opendrive_mcp.tools.get_junction_summary import get_junction_summary
+from opendrive_mcp.tools.get_lane_connectivity import get_lane_connectivity
 from opendrive_mcp.tools.get_lane_summary import get_lane_summary
 from opendrive_mcp.tools.get_road_links import get_road_links
 from opendrive_mcp.tools.list_roads import list_roads
@@ -18,8 +20,55 @@ except ModuleNotFoundError:
     from scripts.example_road_tier1_probe import discover_xodr_files
 
 
-PHASE_B_TOOLS = ("get_road_links", "get_junction_summary", "get_lane_summary")
+PHASE_B_TOOLS = (
+    "get_road_links",
+    "get_junction_summary",
+    "get_lane_summary",
+    "get_lane_connectivity",
+    "find_driving_lanes",
+)
 UNSUPPORTED_ERROR_CODES: dict[str, set[str]] = {tool: set() for tool in PHASE_B_TOOLS}
+
+
+def lane_key(record: dict[str, Any]) -> tuple[str, float, int] | None:
+    road_id = record.get("road_id")
+    lane_section_s0 = record.get("lane_section_s0")
+    lane_id = record.get("lane_id")
+    if not isinstance(road_id, str) or not isinstance(lane_section_s0, (int, float)):
+        return None
+    if not isinstance(lane_id, int):
+        return None
+    return (road_id, float(lane_section_s0), lane_id)
+
+
+def build_lane_baselines(
+    payload: dict[str, Any],
+) -> tuple[dict[tuple[str, float, int], dict[str, Any]], set[tuple[str, float, int]]]:
+    lane_by_key: dict[tuple[str, float, int], dict[str, Any]] = {}
+    driving_lane_keys: set[tuple[str, float, int]] = set()
+    for road in payload["roads"]:
+        for section in road["lane_sections"]:
+            for lane in section["lanes"]:
+                key = (road["road_id"], float(section["s0"]), lane["lane_id"])
+                lane_by_key[key] = {"type": lane["type"], "s_end": section["s_end"]}
+                if lane["type"] == "driving":
+                    driving_lane_keys.add(key)
+    return lane_by_key, driving_lane_keys
+
+
+def connectivity_edge_key(
+    edge: dict[str, Any],
+) -> tuple[str, float, int, str, float, int, str] | None:
+    from_lane = edge.get("from")
+    to_lane = edge.get("to")
+    if not isinstance(from_lane, dict) or not isinstance(to_lane, dict):
+        return None
+    from_key = lane_key(from_lane)
+    to_key = lane_key(to_lane)
+    connection_type = edge.get("connection_type")
+    if from_key is None or to_key is None or not isinstance(connection_type, str):
+        return None
+    return (*from_key, *to_key, connection_type)
 
 
 def classify_result(
@@ -29,6 +78,8 @@ def classify_result(
     expected_road_ids: list[str] | None,
     expected_road_lengths: dict[str, float] | None,
     expected_junction_count: int | None,
+    lane_by_key: dict[tuple[str, float, int], dict[str, Any]] | None = None,
+    driving_lane_keys: set[tuple[str, float, int]] | None = None,
 ) -> dict[str, str | None]:
     if payload.get("ok") is not True:
         error = payload.get("error") or {}
@@ -129,6 +180,63 @@ def classify_result(
                 driving_count = sum(lane.get("type") == "driving" for lane in lanes)
                 if section.get("driving_lane_count") != driving_count:
                     return {"status": "failed", "reason": "INVALID_DRIVING_LANE_COUNT"}
+    elif tool == "get_lane_connectivity":
+        if lane_by_key is None:
+            return {"status": "failed", "reason": "BASELINE_FAILED"}
+        edges = payload.get("edges")
+        if not isinstance(edges, list) or payload.get("edge_count") != len(edges):
+            return {"status": "failed", "reason": "INVALID_EDGE_COUNT"}
+        edge_keys: list[tuple[str, float, int, str, float, int, str]] = []
+        for edge in edges:
+            if not isinstance(edge, dict):
+                return {"status": "failed", "reason": "INVALID_CONNECTIVITY_ENDPOINT"}
+            edge_key = connectivity_edge_key(edge)
+            if edge_key is None:
+                return {"status": "failed", "reason": "INVALID_CONNECTIVITY_ENDPOINT"}
+            from_lane = edge["from"]
+            to_lane = edge["to"]
+            from_key = lane_key(from_lane)
+            to_key = lane_key(to_lane)
+            if from_key not in lane_by_key or to_key not in lane_by_key:
+                return {"status": "failed", "reason": "INVALID_CONNECTIVITY_ENDPOINT"}
+            if (
+                from_lane.get("lane_type") != lane_by_key[from_key]["type"]
+                or to_lane.get("lane_type") != lane_by_key[to_key]["type"]
+            ):
+                return {"status": "failed", "reason": "CONNECTIVITY_LANE_TYPE_MISMATCH"}
+            if edge_key[-1] not in {"same_road", "road_link", "junction"}:
+                return {"status": "failed", "reason": "INVALID_CONNECTION_TYPE"}
+            edge_keys.append(edge_key)
+        if len(set(edge_keys)) != len(edge_keys):
+            return {"status": "failed", "reason": "DUPLICATE_CONNECTIVITY_EDGE"}
+        if edge_keys != sorted(edge_keys):
+            return {"status": "failed", "reason": "INVALID_CONNECTIVITY_EDGE_ORDER"}
+    elif tool == "find_driving_lanes":
+        if lane_by_key is None or driving_lane_keys is None:
+            return {"status": "failed", "reason": "BASELINE_FAILED"}
+        lanes = payload.get("lanes")
+        if not isinstance(lanes, list) or payload.get("lane_count") != len(lanes):
+            return {"status": "failed", "reason": "INVALID_DRIVING_LANE_COUNT"}
+        found_driving_lane_keys: list[tuple[str, float, int]] = []
+        for lane in lanes:
+            if not isinstance(lane, dict):
+                return {"status": "failed", "reason": "DRIVING_LANE_KEY_MISMATCH"}
+            key = lane_key(lane)
+            if key is None or key not in lane_by_key:
+                return {"status": "failed", "reason": "DRIVING_LANE_KEY_MISMATCH"}
+            if lane.get("lane_type") != "driving":
+                return {"status": "failed", "reason": "INVALID_DRIVING_LANE_TYPE"}
+            expected_s_end = lane_by_key[key]["s_end"]
+            actual_s_end = lane.get("lane_section_s_end")
+            if not isinstance(actual_s_end, (int, float)) or not math.isclose(
+                actual_s_end, expected_s_end, abs_tol=1e-6
+            ):
+                return {"status": "failed", "reason": "DRIVING_LANE_SECTION_MISMATCH"}
+            found_driving_lane_keys.append(key)
+        if len(set(found_driving_lane_keys)) != len(found_driving_lane_keys):
+            return {"status": "failed", "reason": "DUPLICATE_DRIVING_LANE"}
+        if set(found_driving_lane_keys) != driving_lane_keys:
+            return {"status": "failed", "reason": "DRIVING_LANE_KEY_MISMATCH"}
     else:
         return {"status": "failed", "reason": "UNKNOWN_TOOL"}
 
@@ -139,8 +247,8 @@ def probe_file(path: Path) -> list[dict[str, Any]]:
     run_prefix = "example-road-phase-b-" + "-".join(path.with_suffix("").parts[-3:])
     roads_baseline = list_roads(str(path), run_id=f"{run_prefix}-baseline-roads")
     summary_baseline = summarize_map(str(path), run_id=f"{run_prefix}-baseline-summary")
-    roads_baseline_payload = roads_baseline.model_dump(mode="json")
-    summary_baseline_payload = summary_baseline.model_dump(mode="json")
+    roads_baseline_payload = roads_baseline.model_dump(mode="json", by_alias=True)
+    summary_baseline_payload = summary_baseline.model_dump(mode="json", by_alias=True)
     expected_road_ids = (
         [road["road_id"] for road in roads_baseline_payload["roads"]]
         if roads_baseline_payload["ok"]
@@ -160,17 +268,46 @@ def probe_file(path: Path) -> list[dict[str, Any]]:
             str(path), run_id=f"{run_prefix}-junction-summary"
         ),
         "get_lane_summary": get_lane_summary(str(path), run_id=f"{run_prefix}-lane-summary"),
+        "get_lane_connectivity": get_lane_connectivity(
+            str(path), run_id=f"{run_prefix}-lane-connectivity"
+        ),
+        "find_driving_lanes": find_driving_lanes(
+            str(path), run_id=f"{run_prefix}-find-driving-lanes"
+        ),
     }
+
+    payloads = {
+        tool: response.model_dump(mode="json", by_alias=True)
+        for tool, response in responses.items()
+    }
+    lane_summary_classification = classify_result(
+        "get_lane_summary",
+        payloads["get_lane_summary"],
+        expected_road_ids=expected_road_ids,
+        expected_road_lengths=expected_road_lengths,
+        expected_junction_count=expected_junction_count,
+    )
+    if lane_summary_classification["status"] == "supported":
+        lane_by_key, driving_lane_keys = build_lane_baselines(payloads["get_lane_summary"])
+    else:
+        lane_by_key = None
+        driving_lane_keys = None
 
     results = []
     for tool in PHASE_B_TOOLS:
-        payload = responses[tool].model_dump(mode="json")
-        classification = classify_result(
-            tool,
-            payload,
-            expected_road_ids=expected_road_ids,
-            expected_road_lengths=expected_road_lengths,
-            expected_junction_count=expected_junction_count,
+        payload = payloads[tool]
+        classification = (
+            lane_summary_classification
+            if tool == "get_lane_summary"
+            else classify_result(
+                tool,
+                payload,
+                expected_road_ids=expected_road_ids,
+                expected_road_lengths=expected_road_lengths,
+                expected_junction_count=expected_junction_count,
+                lane_by_key=lane_by_key,
+                driving_lane_keys=driving_lane_keys,
+            )
         )
         results.append(
             {
