@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -186,7 +187,14 @@ def _driving_lane():
 )
 @pytest.mark.parametrize(
     "malformation",
-    ["missing-count", "missing-list", "wrong-count-type", "wrong-list-type", "count-mismatch"],
+    [
+        "missing-count",
+        "missing-list",
+        "wrong-count-type",
+        "wrong-list-type",
+        "coercible-nested-scalar",
+        "count-mismatch",
+    ],
 )
 def test_lane_query_backend_normalizes_malformed_success_payloads(
     monkeypatch,
@@ -198,6 +206,7 @@ def test_lane_query_backend_normalizes_malformed_success_payloads(
     malformation,
 ):
     backend = CliBackend()
+    item = copy.deepcopy(item)
     payload = {
         "ok": True,
         count_field: 0,
@@ -212,7 +221,14 @@ def test_lane_query_backend_normalizes_malformed_success_payloads(
     elif malformation == "wrong-count-type":
         payload[count_field] = "0"
     elif malformation == "wrong-list-type":
-        payload[items_field] = {}
+        payload[items_field] = ()
+    elif malformation == "coercible-nested-scalar":
+        payload[count_field] = 1
+        payload[items_field] = [item]
+        if method_name == "get_lane_connectivity":
+            item["from"]["lane_id"] = "-1"
+        else:
+            item["lane_id"] = "-1"
     else:
         payload[items_field] = [item]
 

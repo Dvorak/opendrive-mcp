@@ -137,6 +137,8 @@ class LaneInfo(BaseModel):
 
 
 class LaneConnectivityEndpoint(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     road_id: str
     lane_section_s0: float
     lane_id: int
@@ -152,6 +154,8 @@ class LaneConnectivityEdge(BaseModel):
 
 
 class DrivingLaneRecord(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     road_id: str
     road_name: str = ""
     junction_id: str | None = None
@@ -204,7 +208,7 @@ class LaneConnectivityResponse(ToolResponseBase):
     file_path: str | None = None
     road_id: str | None = None
     edge_count: int = Field(default=0, ge=0, strict=True)
-    edges: list[LaneConnectivityEdge] = Field(default_factory=list)
+    edges: list[LaneConnectivityEdge] = Field(default_factory=list, strict=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -229,7 +233,7 @@ class FindDrivingLanesResponse(ToolResponseBase):
     file_path: str | None = None
     road_id: str | None = None
     lane_count: int = Field(default=0, ge=0, strict=True)
-    lanes: list[DrivingLaneRecord] = Field(default_factory=list)
+    lanes: list[DrivingLaneRecord] = Field(default_factory=list, strict=True)
 
     @model_validator(mode="before")
     @classmethod
